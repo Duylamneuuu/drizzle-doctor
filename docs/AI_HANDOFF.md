@@ -14,9 +14,12 @@ Merged #97 consolidates credential diagnostics, #99's mixed percent-escape fixes
 and invalid-authority redaction. Its fresh 209-test suite passed with disposable
 PostgreSQL 16 and no skips; #58/#60/#83/#88/#92/#94/#99 are closed as superseded.
 
-Action reporting hardening is under review in #98, including a newly reproduced
-multiline mask-command injection. Next review the file/replay safety integrations
-#102/#103. Issue #95 tracks the remaining landing backlog. No publication,
+Merged #98 hardens Action reporting/isolation and multiline mask-command data;
+its 229-test integrated suite and all eight checks passed. #69/#73/#74/#90 are
+closed as superseded. File safety integration #102 preserves #66/#70 regressions
+and rejects escaping/special files and SQL changed before replay. Internal
+symlinks remain supported; this is not a complete filesystem-race sandbox.
+Next integrate replay cancellation/exclusion (#103). Issue #95 tracks the remaining landing backlog. No publication,
 release/tag, or milestone completion is authorized; #5 remains maintainer-gated.
 
 ## 1. Mission
