@@ -2,7 +2,7 @@
 
 This document is the canonical entry point for coding agents working on `drizzle-doctor`.
 
-Last reviewed: 2026-10-09.
+Last reviewed: 2026-12-01.
 
 ## Maintenance follow-up — 2026-12-01 (PR #93 merged)
 
@@ -471,6 +471,21 @@ A milestone item is not done because code exists. It is done only when all of th
 - no known P0/P1 regression remains
 - acceptance criteria in `docs/MILESTONES.md` are met
 
+### Credential diagnostics regression coverage
+
+CLI parser diagnostics are sanitized before Commander writes them, not only
+when connection errors are caught. `tests/sanitize.test.ts` covers short and
+malformed userinfo, quoted/escaped fragments, and repeated/overlapping query
+passwords, including original mixed/lowercase percent escapes and `+` spaces.
+PR #97 also incorporates #99's mixed percent-escape matching and a redaction-only
+fallback for invalid PostgreSQL URL hosts/ports. Six invalid-authority cases
+failed before that fallback and passed afterward.
+Ten query-encoding regressions failed before the follow-up fix in PR #97;
+the full suite then passed 178 tests with disposable PostgreSQL 16.
+`tests/secret-regression.test.ts` covers usage errors and status/replay
+failure paths. Keep the text/JSON connection-failure cases as separate tests
+(one CLI subprocess each) without weakening assertions or increasing timeouts.
+
 ## 8. Stop and ask for maintainer approval
 
 Do not autonomously perform any of the following unless the task explicitly authorizes it:
@@ -533,11 +548,11 @@ Optimize for reproducible evidence that the tool catches migration-history probl
 - Local verification on Node 22 with a newly initialized disposable PostgreSQL
   16 cluster: typecheck, all **144 tests** (none skipped), build, package dry-run,
   and diff checks passed. The baseline passed all **125 tests** with PostgreSQL.
-- The consolidated PR is intended to replace #65/#80/#85 after review and
-  successful CI; keep the originals open until it lands. This does not resolve
-  the remaining credential/Action/dependency safety backlog in issue #95.
-- Highest-priority follow-up: land the reviewed PostgreSQL safety integration,
-  then review the overlapping credential-redaction fixes. Do not start broad
+- PR #96 landed on 2026-12-01 after fresh independent review, all 144 tests
+  (none skipped), and eight green checks; #65/#80/#85 are closed as superseded.
+  Credential/Action/file/replay safety work remains tracked in issue #95.
+- Highest-priority follow-up: integrate the overlapping credential-redaction
+  fixes, then Action/file/replay safeguards. Do not start broad
   M5 features while those existing safety patches await landing.
 - Registry check confirmed the current stable Drizzle release is still
   `0.45.4`; its published PostgreSQL migrator retains the modeled timestamp/hash

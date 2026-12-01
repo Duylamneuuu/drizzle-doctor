@@ -54,11 +54,25 @@ the status product contract.
 
 Control: connection strings are accepted through arguments/environment but never copied into structured/text reports. Driver errors are sanitized before display (`src/sanitize.ts`): the connection string, its `user:password@` prefix, percent-encoded password forms, and `password=` fragments are redacted, and the original error is never printed. Tests assert the invariant end-to-end (`tests/sanitize.test.ts`, `tests/cli.test.ts`). Tests and bug templates warn against posting real credentials. Documented guidance prefers `DATABASE_URL` over `--database-url` to keep credentials out of shell history and process listings.
 
-Repeated `password`/`pass` URL query parameters are all treated as secrets,
-not just the first value: the PostgreSQL driver uses the last repeated
-`password` value. Decoded and percent-encoded diagnostic forms are redacted,
-with longer secrets replaced first to avoid exposing overlapping
-suffixes (`tests/sanitize.test.ts`).
+Commander parser errors are sanitized before being written, as well as the
+final caught diagnostic. Credential inputs are captured before argument parsing
+from `DATABASE_URL`, both `--database-url` forms, and PostgreSQL URLs accidentally
+pasted into arguments. Usage failures keep stdout empty and retain exit code 2.
+
+The sanitizer covers raw/decoded/percent-encoded userinfo, including short
+passwords in identifiable `user:password@` context. Malformed percent escapes in
+one component do not bypass other redaction. Short standalone userinfo passwords
+are intentionally not replaced globally, to preserve unrelated diagnostic text.
+If PostgreSQL URL parsing fails on an invalid host or port, a redaction-only
+authority/query extractor still protects the credentials; it does not validate
+or authorize the connection.
+Query passwords retain their original encoded spelling as well as decoded and
+normalized forms, including lowercase/mixed-case percent escapes and `+` spaces.
+Every repeated `password`/`pass` query value is redacted, longest-first across
+query and userinfo secrets to avoid leaking overlapping suffixes. Partial
+`password=`/`pass=` fragments also cover quoted/escaped values and truncated
+quotes, even when no connection string was captured. Unit and subprocess regressions live in `tests/sanitize.test.ts` and
+`tests/secret-regression.test.ts`.
 
 ### Malicious SQL in a repository
 
