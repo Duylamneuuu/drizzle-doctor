@@ -33,10 +33,11 @@
 // DATABASE_URL) and an affirmative --confirm-destructive flag.
 
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 
 import { Client } from 'pg';
 
+import { readMigrationFile } from './migration-file.js';
 import { quoteIdentifier } from './postgres.js';
 import { redactConnectionString } from './sanitize.js';
 import type { LocalMigration, ReplayFailure, ReplayResult } from './types.js';
@@ -136,9 +137,9 @@ export async function replayMigrations(options: ReplayOptions): Promise<ReplayRe
 
     let applied = 0;
     for (const migration of migrations) {
-      const sql = await readFile(migration.sqlPath, 'utf8');
-      // Execute and record the same contents that repository inspection hashed.
-      // A file can change while connecting or replaying earlier migrations.
+      const sql = await readMigrationFile(path.dirname(migration.sqlPath), migration.sqlPath);
+      // Hash the same contained, regular-file contents that will be executed.
+      // Files can change while connecting or replaying earlier migrations.
       if (createHash('sha256').update(sql).digest('hex') !== migration.hash) {
         throw new Error(`Migration ${migration.tag} changed since repository inspection. Reset the disposable target and rerun replay with an unchanged migration history.`);
       }

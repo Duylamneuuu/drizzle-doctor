@@ -135,6 +135,10 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
 
 ### File integrity during replay
 
+Re-verified 2026-11-06 against the current stable npm tarball,
+`drizzle-orm@0.45.4`: `migrator.js` and `pg-core/dialect.js` match the installed
+pin byte-for-byte. No timestamp/hash or transaction semantics were changed.
+
 Upstream `readMigrationFiles` derives executable SQL and its SHA-256 hash from
 the same file read. Doctor inspects the repository before connecting, then
 reads each file again for replay. It verifies the hash of the exact SQL string
