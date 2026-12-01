@@ -36,10 +36,21 @@ Current stable `drizzle-orm@0.45.4` was rechecked on 2026-12-01.
 Text report hardening (#79) escapes C0/C1 controls and Unicode line separators
 inside data before joining formatter-owned lines; JSON values are unchanged.
 
-Highest-priority remaining correctness work: review/land #87 (preserve raw SQL
-breakpoint chunks during replay), then reassess the remaining backlog in #95.
-The public library API decision remains open before publication. No publication,
-release/tag, or milestone completion is authorized; #5 remains maintainer-gated.
+Replay chunk correction (#87) preserves every raw SQL breakpoint chunk, including
+BOM/nonbreaking-space prefixes and empty chunks. Differential PostgreSQL tests
+match the real Drizzle migrator's failures and statement positions; trimming must
+not turn an upstream SQL failure into a replay success.
+
+High-watermark calculation (#72) scans database rows without a variadic call,
+avoiding the JavaScript argument-limit crash on very large histories. The
+250,000-row regression preserves duplicate-timestamp and skip-hazard errors,
+including empty-table and negative-database-timestamp behavior.
+
+Highest-priority remaining correctness review: #64 (ambiguous identical SQL hashes
+must not attribute a database timestamp mismatch to one arbitrary local migration).
+Keep #95 as the landing/backlog tracker. The public library API decision remains
+open before publication. No publication, release/tag, or milestone completion is
+authorized; #5 remains maintainer-gated.
 
 ## 1. Mission
 
