@@ -12,6 +12,13 @@ The project intends to follow Semantic Versioning once packages are published.
   CI jobs, and document the exact Node, Drizzle ORM, PostgreSQL, and packed-CLI
   validation matrix. No runtime behavior or broader version-range claim changes.
 
+### Documentation
+
+- Clarify that explicit transaction-control SQL can defeat rollback in both
+  replay and upstream Drizzle, leaving changes without a migration-history
+  row. Add PostgreSQL integration coverage against both runners; reset the
+  disposable target before retrying a failed replay.
+
 ### Fixed
 
 - report all local candidates for database timestamp mismatches when multiple
@@ -108,6 +115,10 @@ The project intends to follow Semantic Versioning once packages are published.
   (GHSA-68fv-2mgg-jv7q)
 
 ### Changed
+
+- extend stable Drizzle Kit generated-journal compatibility evidence to
+  0.31.11 with a frozen PostgreSQL fixture, pinned ORM reader equivalence
+  assertions, and an explicit tested-version matrix; no runtime changes
 
 - Escape terminal control characters and embedded line breaks in human-readable
   reports to prevent untrusted migration metadata from executing terminal
