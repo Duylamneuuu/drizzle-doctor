@@ -50,6 +50,7 @@ node dist/cli.js replay \
 Safety rules:
 
 - `replay` never reads `DATABASE_URL`; it requires an explicit `--database-url`
+- it requires a direct PostgreSQL or session-pooled connection; transaction pooling is unsupported because the target lock must span migration commits
 - it refuses to start without `--confirm-destructive`
 - it refuses targets whose Drizzle migration table already has rows (a clean replay is only meaningful from an empty table)
 - every database error is sanitized; credentials never appear in output
