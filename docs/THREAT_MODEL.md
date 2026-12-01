@@ -147,6 +147,12 @@ of these:
   table or the run is refused
 - credentials are not logged: connection failures and migration errors are
   sanitized before they reach stderr or the JSON report (invariant D11)
+- overlapping replay invocations coordinate through a session advisory lock
+  before inspecting/creating the migration table. Contention fails before
+  mutation; connection closure releases the lock on success or failure. This
+  does not exclude external writers or migration SQL that explicitly releases
+  session advisory locks, so the target must still be isolated. It is not a
+  security boundary against malicious migration SQL.
 - failing migration/statement is reported without dumping sensitive data
   unnecessarily (tag, breakpoint-chunk index, SQLSTATE, sanitized message)
 - the SQL string read for execution must match the hash from repository
@@ -154,6 +160,16 @@ of these:
   recording a stale hash (earlier per-migration commits remain)
 - test suite includes a guard against accidental use of a production-style
   status URL (`tests/cli.test.ts` asserts replay never reads `DATABASE_URL`)
+
+Replay sets client-side query and PostgreSQL statement timeouts (30 seconds
+by default, configurable through the library). Replay enforces the server
+timeout on the connected session and the read timeout on each query, so URL
+parameters and startup options cannot override these limits. The connection
+deadline is supplied directly to the client. These are per-query/statement
+limits, not a whole-run deadline. Server-side cancellation lets rollback and
+session-lock cleanup proceed after a statement times out. Migration SQL is
+trusted input and can change session settings or explicitly release locks;
+these safeguards do not make replay a SQL sandbox.
 
 ## Security changes
 
@@ -174,8 +190,17 @@ with legitimate RLS bypass privileges continue to work normally.
 
 Inspection transactions finish before replay setup or migration SQL. An
 inspection or transaction-end failure aborts the operation; cleanup attempts
-rollback before closing the connection. This is not a concurrency lock for
-replay: isolated disposable targets remain required.
+rollback before closing the connection. Inspection itself is not the replay lock; the separate session advisory lock
+coordinates cooperating replays only. Isolated disposable targets remain required.
 
 Reference: [PostgreSQL 16 `row_security`](https://www.postgresql.org/docs/16/runtime-config-client.html#GUC-ROW-SECURITY).
 Transaction-pooling boundary: [PgBouncer features](https://www.pgbouncer.org/features.html).
+
+### Replay connection affinity
+
+Replay requires a direct PostgreSQL connection or a session-pooling endpoint.
+Transaction-pooling endpoints are unsupported: session advisory locks cannot
+reliably span replay transactions and may be left on a pooled backend. This
+restriction does not apply to read-only `status` inspection, whose explicit
+transaction pins its queries and transaction-local RLS guard to one backend.
+See the [PgBouncer feature matrix](https://www.pgbouncer.org/features.html).
