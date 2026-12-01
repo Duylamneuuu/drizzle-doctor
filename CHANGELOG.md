@@ -11,6 +11,9 @@ The project intends to follow Semantic Versioning once packages are published.
 - compute the database migration high-watermark without spreading every row
   into a function call, preventing an analyzer crash on very large histories
   while preserving duplicate-timestamp errors and skipped-migration detection
+- Preserve raw SQL breakpoint chunks during replay, matching Drizzle instead of
+  trimming BOM/nonbreaking-space prefixes into false successes. Empty chunks
+  also retain their upstream positions in failure statement indexes.
 
 - Reject fractional and unsafe journal timestamps with `JOURNAL_ENTRY_INVALID`
   before database inspection or replay, instead of reporting a healthy
