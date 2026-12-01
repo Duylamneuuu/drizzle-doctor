@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
+import { readMigrationFile } from './migration-file.js';
 import type { Finding, LocalMigration, RepoInspection } from './types.js';
 
 type JournalEntry = {
@@ -37,7 +38,9 @@ function parseEntry(value: unknown, position: number): JournalEntry | null {
   const raw = value as Record<string, unknown>;
 
   if (!Number.isInteger(raw.idx) || Number(raw.idx) < 0) return null;
-  if (!Number.isFinite(raw.when) || Number(raw.when) < 0) return null;
+  // PostgreSQL stores created_at as bigint; fractions cannot be inserted,
+  // and unsafe JS integers cannot be compared without precision loss.
+  if (!Number.isSafeInteger(raw.when) || Number(raw.when) < 0) return null;
   if (typeof raw.tag !== 'string' || raw.tag.trim().length === 0) return null;
   // Drizzle migration tags name root-level `<tag>.sql` files. Reject both
   // POSIX and Windows path syntax so a malformed/untrusted journal cannot
@@ -69,7 +72,7 @@ export async function inspectMigrationRepository(migrationsDirInput: string): Pr
 
   let rawJournal: string;
   try {
-    rawJournal = await readFile(journalPath, 'utf8');
+    rawJournal = await readMigrationFile(migrationsDir, journalPath);
   } catch (error) {
     if (isMissingFile(error)) {
       findings.push(
@@ -86,7 +89,7 @@ export async function inspectMigrationRepository(migrationsDirInput: string): Pr
           'REPO_JOURNAL_UNREADABLE',
           'error',
           `Drizzle journal exists but could not be read at ${journalPath}.`,
-          'Check file permissions and that the path is a regular file.',
+          'Check file permissions, that the path is a regular file, and that symlinks stay inside the migrations directory.',
           { error: error instanceof Error ? error.message : String(error) },
         ),
       );
@@ -131,7 +134,7 @@ export async function inspectMigrationRepository(migrationsDirInput: string): Pr
           'JOURNAL_ENTRY_INVALID',
           'error',
           `Journal entry at position ${position} has an invalid shape.`,
-          'Expected idx:number, when:number, a non-empty root-level file tag, and breakpoints:boolean.',
+          'Expected idx:number, when:a nonnegative safe integer, a non-empty root-level file tag, and breakpoints:boolean.',
           { position },
         ),
       );
@@ -216,7 +219,7 @@ export async function inspectMigrationRepository(migrationsDirInput: string): Pr
     const sqlPath = path.join(migrationsDir, `${entry.tag}.sql`);
     let sql: string;
     try {
-      sql = await readFile(sqlPath, 'utf8');
+      sql = await readMigrationFile(migrationsDir, sqlPath);
     } catch (error) {
       if (isMissingFile(error)) {
         findings.push(
@@ -234,7 +237,7 @@ export async function inspectMigrationRepository(migrationsDirInput: string): Pr
             'MIGRATION_SQL_UNREADABLE',
             'error',
             `Journal entry ${entry.tag} references a SQL file that exists but could not be read.`,
-            'Check file permissions and that the file is a regular file.',
+            'Check file permissions, that the file is a regular file, and that symlinks stay inside the migrations directory.',
             { tag: entry.tag, sqlPath, error: error instanceof Error ? error.message : String(error) },
           ),
         );
