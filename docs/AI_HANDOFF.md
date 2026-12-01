@@ -4,20 +4,20 @@ This document is the canonical entry point for coding agents working on `drizzle
 
 Last reviewed: 2026-12-01.
 
-## Maintenance follow-up — 2026-12-01 (PR #93 merged)
+## Maintenance follow-up — 2026-12-01
 
-Merged PR #93 combines the development-tool advisory fixes with the
-`source-map-js@1.2.2` lockfile patch from #56. Vitest stays on major 4 and
-Vite on major 8; runtime dependencies, Node support, findings, and migration
-semantics are unchanged. On this branch, both `npm audit` and
-`npm audit --omit=dev` report zero vulnerabilities. Local typecheck, build,
-package dry-run, and all 125 tests (including an isolated disposable
-PostgreSQL 16 database, no skips) passed.
+Merged #93 patches the four development dependency advisories; both full and
+production-only audits report zero vulnerabilities. #56 is closed as superseded.
+Merged #96 enforces read-only, complete PostgreSQL history inspection and rejects
+inaccessible replay history before SQL; #65/#80/#85 are closed as superseded.
+Merged #97 consolidates credential diagnostics, #99's mixed percent-escape fixes,
+and invalid-authority redaction. Its fresh 209-test suite passed with disposable
+PostgreSQL 16 and no skips; #58/#60/#83/#88/#92/#94/#99 are closed as superseded.
 
-#56 is closed as superseded. Issue #95 tracks the broader unlanded safety/security queue;
-prioritize maintainer review/integration over another overlapping patch.
-No npm publication, release, or milestone completion is authorized by this
-maintenance update; #5 remains maintainer-gated.
+Action reporting hardening is under review in #98, including a newly reproduced
+multiline mask-command injection. Next review the file/replay safety integrations
+#102/#103. Issue #95 tracks the remaining landing backlog. No publication,
+release/tag, or milestone completion is authorized; #5 remains maintainer-gated.
 
 ## 1. Mission
 
