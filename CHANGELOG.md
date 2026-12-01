@@ -8,6 +8,10 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Fixed
 
+- report all local candidates for database timestamp mismatches when multiple
+  migrations share identical SQL hashes, instead of attributing the row to the
+  last journal entry; unique-match details, error severity, and migration state
+  classification are unchanged
 - compute the database migration high-watermark without spreading every row
   into a function call, preventing an analyzer crash on very large histories
   while preserving duplicate-timestamp errors and skipped-migration detection

@@ -46,11 +46,17 @@ avoiding the JavaScript argument-limit crash on very large histories. The
 250,000-row regression preserves duplicate-timestamp and skip-hazard errors,
 including empty-table and negative-database-timestamp behavior.
 
-Highest-priority remaining correctness review: #64 (ambiguous identical SQL hashes
-must not attribute a database timestamp mismatch to one arbitrary local migration).
-Keep #95 as the landing/backlog tracker. The public library API decision remains
-open before publication. No publication, release/tag, or milestone completion is
-authorized; #5 remains maintainer-gated.
+Ambiguous SQL-hash diagnostics (#64) retain all matching local migrations in
+journal order rather than falsely attributing a database timestamp mismatch to
+one arbitrary entry. Unique-match details, timestamp-first identity, summary
+counts, finding codes, and error severities are unchanged.
+
+Highest-priority remaining test gap: review/land #82's restricted-role replay
+regressions, including sequence-state proof that rejected histories execute no
+SQL; the production guard already landed in #96. Then review #86's differential
+transaction-control coverage. Keep #95 as the landing/backlog tracker. The public
+library API decision remains open before publication. No publication, release/tag,
+or milestone completion is authorized; #5 remains maintainer-gated.
 
 ## 1. Mission
 
