@@ -88,7 +88,13 @@ Patch/minor updates can be routine when compatibility and CI are clean. Major up
 
 Do not raise the supported Node version just to make a dependency PR easier to merge.
 
-Dependabot excludes Vitest 5 while Node 20 is supported. The published
+Dependabot excludes Commander 15 while Node 20 is supported. The published
+`commander@15.1.0` engine range is `>=22.12.0`, whereas Commander 14 supports
+Node 20. The `^15.0.0` exclusion defers only that verified incompatible major;
+later majors still require engine review. Do not merge #105 merely because
+its CI passes: npm engine warnings do not establish supported compatibility.
+
+Dependabot also excludes Vitest 5 while Node 20 is supported. The published
 `vitest@5.1.2` engine range is `^22.12.0 || ^24.0.0 || >=26.0.0`, so a passing
 Node 20 job does not establish supported compatibility: npm can install packages
 with an unsupported engine while only emitting a warning. Vitest 4 patch/minor
