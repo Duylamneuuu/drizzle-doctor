@@ -41,6 +41,12 @@ The official PostgreSQL image changed its default data-directory layout in
 host-mounted data directory, so no cross-version volume reuse is involved.
 See the [official image documentation](https://hub.docker.com/_/postgres).
 
+Identical SQL at distinct journal timestamps produces identical hashes in the
+stable reader; tags/timestamps are not part of the hash. Re-verified against the
+current npm stable `drizzle-orm@0.45.4` on 2026-10-14 and pinned by
+`tests/upstream-semantics.test.ts`. Hash-only timestamp mismatch diagnostics must
+therefore list all local candidates rather than infer a unique migration identity.
+
 ## Verified semantics
 
 ### Journal layout (`readMigrationFiles`)
@@ -53,6 +59,16 @@ See the [official image documentation](https://hub.docker.com/_/postgres).
   - `tag` used as the SQL file name (`<tag>.sql`)
 - Extra journal fields (`version`, `dialect`, ...) are ignored by Drizzle.
   `drizzle-doctor` follows suit.
+
+`drizzle-doctor` requires `when` to be a nonnegative JavaScript safe integer.
+This is deliberate fail-fast validation: Drizzle passes `entry.when` through
+as `folderMillis` and inserts it into a PostgreSQL `bigint` column. Fractions
+cannot be stored there, and integers outside JavaScript's safe range cannot
+be compared reliably by this tool (the PostgreSQL reader enforces the same
+safe-integer boundary). Invalid values emit `JOURNAL_ENTRY_INVALID` before
+`status` connects or `replay` executes SQL. Rechecked against the current
+npm stable `drizzle-orm@0.45.4` on 2026-12-01, in `migrator.js` and
+`pg-core/dialect.js`; upstream itself does not validate this field.
 
 ### Hashing
 
@@ -83,6 +99,14 @@ See the [official image documentation](https://hub.docker.com/_/postgres).
   ```
 
 - Rows are written as `(hash, created_at)` with `created_at = folderMillis`.
+- The column is nullable in the upstream DDL, but `NULL` is not a valid
+  migration timestamp. PostgreSQL sorts nulls first for upstream's
+  `order by created_at desc limit 1`, and Drizzle coerces that selected value
+  with `Number(...)`. `status` deliberately refuses null timestamps instead
+  of normalizing them to zero or claiming a reliable high-watermark. Like
+  timestamps outside JavaScript's safe-integer range, this is a command
+  failure (exit 2), not a migration finding. PostgreSQL integration tests
+  cover null rejection, safe-integer rejection, and valid zero timestamps.
 
 ### High-watermark apply decision
 
@@ -135,7 +159,13 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
   `PgDialect.migrate` (`CREATE SCHEMA IF NOT EXISTS`, `CREATE TABLE IF NOT
   EXISTS ... (id serial primary key, hash text not null, created_at bigint)`)
 - splits each migration's SQL on the literal `--> statement-breakpoint`
-  separator, exactly like `readMigrationFiles`
+  separator, exactly like `readMigrationFiles`, preserving every raw chunk
+  (including leading/trailing whitespace and empty chunks). Do not trim:
+  JavaScript removes BOM/nonbreaking-space characters that PostgreSQL rejects,
+  which can turn an upstream failure into a false replay success. Re-verified
+  2026-10-15 against the npm-published `drizzle-orm@0.45.4` sources
+  (`migrator.js`, `pg-core/dialect.js`) and differential PostgreSQL tests using
+  the real migrator in `tests/replay.integration.test.ts`.
 - executes chunks verbatim with the session's default `search_path` — the
   migrator does not set `search_path`, so unqualified objects land wherever
   the session points (typically `public`); replay does the same

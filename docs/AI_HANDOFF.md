@@ -28,10 +28,35 @@ unsupported for its session lock. Status inspection remains transaction-pool
 compatible. Unit regressions retain lifecycle ordering and verify every replay
 query carries its deadline, including rollback.
 
-Highest-priority remaining correctness work: review/land #59 (null database
-migration timestamps) and #81 (fractional/unsafe local journal timestamps).
-Issue #95 tracks the remaining landing backlog. No publication,
-release/tag, or milestone completion is authorized; #5 remains maintainer-gated.
+Timestamp hardening: #59 landed null database timestamp rejection without
+changing rows; #81 rejects fractional/unsafe parsed local journal timestamps
+before database access. Zero and safe-integer boundaries remain supported.
+Current stable `drizzle-orm@0.45.4` was rechecked on 2026-12-01.
+
+Text report hardening (#79) escapes C0/C1 controls and Unicode line separators
+inside data before joining formatter-owned lines; JSON values are unchanged.
+
+Replay chunk correction (#87) preserves every raw SQL breakpoint chunk, including
+BOM/nonbreaking-space prefixes and empty chunks. Differential PostgreSQL tests
+match the real Drizzle migrator's failures and statement positions; trimming must
+not turn an upstream SQL failure into a replay success.
+
+High-watermark calculation (#72) scans database rows without a variadic call,
+avoiding the JavaScript argument-limit crash on very large histories. The
+250,000-row regression preserves duplicate-timestamp and skip-hazard errors,
+including empty-table and negative-database-timestamp behavior.
+
+Ambiguous SQL-hash diagnostics (#64) retain all matching local migrations in
+journal order rather than falsely attributing a database timestamp mismatch to
+one arbitrary entry. Unique-match details, timestamp-first identity, summary
+counts, finding codes, and error severities are unchanged.
+
+Highest-priority remaining test gap: review/land #82's restricted-role replay
+regressions, including sequence-state proof that rejected histories execute no
+SQL; the production guard already landed in #96. Then review #86's differential
+transaction-control coverage. Keep #95 as the landing/backlog tracker. The public
+library API decision remains open before publication. No publication, release/tag,
+or milestone completion is authorized; #5 remains maintainer-gated.
 
 ## 1. Mission
 

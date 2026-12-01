@@ -10,7 +10,7 @@ Finding codes are intended to become stable machine-readable identifiers once th
 | `REPO_JOURNAL_UNREADABLE` | error | `meta/_journal.json` exists but could not be read (permissions, not a regular file, or a symlink target outside the migration directory). |
 | `REPO_JOURNAL_INVALID_JSON` | error | The journal could not be parsed as JSON. |
 | `REPO_JOURNAL_INVALID_SHAPE` | error | The journal does not contain the expected `entries` array. |
-| `JOURNAL_ENTRY_INVALID` | error | An entry is missing required Drizzle metadata. |
+| `JOURNAL_ENTRY_INVALID` | error | An entry has missing or invalid Drizzle metadata, including a `when` timestamp that is not a nonnegative safe integer. |
 | `JOURNAL_DUPLICATE_INDEX` | error | Two journal entries use the same `idx`. |
 | `JOURNAL_DUPLICATE_TIMESTAMP` | error | Two journal entries use the same `when` timestamp. |
 | `JOURNAL_DUPLICATE_TAG` | error | A migration tag appears more than once. |
@@ -31,6 +31,17 @@ Finding codes are intended to become stable machine-readable identifiers once th
 | `DATABASE_MIGRATION_NOT_IN_REPO` | error | The database contains migration history absent from the local repository. |
 | `MIGRATION_HASH_MISMATCH` | error | A local SQL file differs from the migration recorded at the same timestamp. |
 | `WOULD_BE_SKIPPED_BY_DRIZZLE` | error | A local migration is missing in the database and sits at/below the current database high-watermark. |
+
+### Timestamp mismatch identity
+
+`DATABASE_TIMESTAMP_MISMATCH` remains an error when a database row has no local
+timestamp match but shares a local SQL hash. SQL hashes are not unique migration
+identifiers: identical SQL at distinct journal timestamps is valid. With one
+candidate, details retain `tag` and `localCreatedAt`. With multiple candidates,
+details contain `databaseCreatedAt` and `localMatches` (each with `tag` and
+`localCreatedAt`, in journal order), without claiming one candidate was rewritten.
+Timestamp-and-hash matches still take precedence; repeated hashes alone are not
+an error. Applied/pending/skip-hazard classification is unchanged.
 
 ## Replay findings
 
