@@ -8,6 +8,10 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Fixed
 
+- Preserve raw SQL breakpoint chunks during replay, matching Drizzle instead of
+  trimming BOM/nonbreaking-space prefixes into false successes. Empty chunks
+  also retain their upstream positions in failure statement indexes.
+
 - Reject fractional and unsafe journal timestamps with `JOURNAL_ENTRY_INVALID`
   before database inspection or replay, instead of reporting a healthy
   repository that PostgreSQL cannot store or the analyzer cannot compare
