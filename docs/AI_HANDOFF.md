@@ -2,7 +2,22 @@
 
 This document is the canonical entry point for coding agents working on `drizzle-doctor`.
 
-Last reviewed: 2026-10-09.
+Last reviewed: 2026-12-01.
+
+## Maintenance follow-up — 2026-12-01 (PR #93 merged)
+
+Merged PR #93 combines the development-tool advisory fixes with the
+`source-map-js@1.2.2` lockfile patch from #56. Vitest stays on major 4 and
+Vite on major 8; runtime dependencies, Node support, findings, and migration
+semantics are unchanged. On this branch, both `npm audit` and
+`npm audit --omit=dev` report zero vulnerabilities. Local typecheck, build,
+package dry-run, and all 125 tests (including an isolated disposable
+PostgreSQL 16 database, no skips) passed.
+
+#56 is closed as superseded. Issue #95 tracks the broader unlanded safety/security queue;
+prioritize maintainer review/integration over another overlapping patch.
+No npm publication, release, or milestone completion is authorized by this
+maintenance update; #5 remains maintainer-gated.
 
 ## 1. Mission
 
@@ -445,6 +460,21 @@ A milestone item is not done because code exists. It is done only when all of th
 - no known P0/P1 regression remains
 - acceptance criteria in `docs/MILESTONES.md` are met
 
+### Credential diagnostics regression coverage
+
+CLI parser diagnostics are sanitized before Commander writes them, not only
+when connection errors are caught. `tests/sanitize.test.ts` covers short and
+malformed userinfo, quoted/escaped fragments, and repeated/overlapping query
+passwords, including original mixed/lowercase percent escapes and `+` spaces.
+PR #97 also incorporates #99's mixed percent-escape matching and a redaction-only
+fallback for invalid PostgreSQL URL hosts/ports. Six invalid-authority cases
+failed before that fallback and passed afterward.
+Ten query-encoding regressions failed before the follow-up fix in PR #97;
+the full suite then passed 178 tests with disposable PostgreSQL 16.
+`tests/secret-regression.test.ts` covers usage errors and status/replay
+failure paths. Keep the text/JSON connection-failure cases as separate tests
+(one CLI subprocess each) without weakening assertions or increasing timeouts.
+
 ## 8. Stop and ask for maintainer approval
 
 Do not autonomously perform any of the following unless the task explicitly authorizes it:
@@ -491,3 +521,29 @@ Do not optimize for:
 - marketing claims before validation
 
 Optimize for reproducible evidence that the tool catches migration-history problems correctly.
+
+## Maintenance — 2026-11-03: PostgreSQL safety integration
+
+- Main and the individual safety PRs were green, but combining #65 (catalog
+  discovery), #80 (read-only status), and #85 (fail-closed RLS inspection)
+  exposed three failing transaction-lifecycle tests coupled to the old query.
+- Consolidated those fixes and their regression tests on the maintenance
+  branch. Both adapters now require catalog discovery in lifecycle assertions;
+  no safety assertions were removed.
+- Independent review found replay still mistook privilege-hidden history for
+  an empty target. Two new regressions reproduced sequence advancement before
+  history insertion failed, with both empty and populated inaccessible tables.
+  Replay now uses catalog discovery too and rejects before setup/migration SQL.
+- Local verification on Node 22 with a newly initialized disposable PostgreSQL
+  16 cluster: typecheck, all **144 tests** (none skipped), build, package dry-run,
+  and diff checks passed. The baseline passed all **125 tests** with PostgreSQL.
+- PR #96 landed on 2026-12-01 after fresh independent review, all 144 tests
+  (none skipped), and eight green checks; #65/#80/#85 are closed as superseded.
+  Credential/Action/file/replay safety work remains tracked in issue #95.
+- Highest-priority follow-up: integrate the overlapping credential-redaction
+  fixes, then Action/file/replay safeguards. Do not start broad
+  M5 features while those existing safety patches await landing.
+- Registry check confirmed the current stable Drizzle release is still
+  `0.45.4`; its published PostgreSQL migrator retains the modeled timestamp/hash
+  behavior. No migration-comparison semantics changed. npm publication, release
+  tags, Node support changes, and production writes remain gated.
