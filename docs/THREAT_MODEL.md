@@ -16,11 +16,18 @@
 
 Migration SQL and journal files are treated as input data for `repo` and `status` checks. The current commands do not execute migration SQL.
 
+Journal and referenced SQL paths must resolve to regular files inside the migrations directory. Inspection rejects paths that resolve outside it, and reads regular files without blocking on special files such as FIFOs.
+
 ### PostgreSQL status connection
 
 `status` uses the supplied connection only to discover/read the configured Drizzle migration table. It must not apply migrations or modify application data.
 
 For production use, prefer a database role that can read the migration metadata but cannot modify schema/data.
+
+Table discovery uses PostgreSQL's system catalog rather than the
+privilege-filtered `information_schema.tables` view. An existing migration
+table without `SELECT` permission must fail inspection (CLI exit `2`), not
+produce a missing-table finding or a successful pending-only report.
 
 ### Reports and logs
 
@@ -37,11 +44,37 @@ They must not contain the database URL or credentials.
 
 ### Accidental production mutation
 
-Control: core database status adapter uses read queries only. Mutation belongs outside the product contract.
+Control: the status adapter runs metadata queries in a server-enforced
+`READ ONLY` transaction. A `SELECT` alone is insufficient: metadata views or
+row-security functions can invoke ordinary database writes. Those writes are
+rejected during inspection. Least-privilege credentials remain required as
+defense in depth; PostgreSQL read-only mode is not a sandbox for untrusted
+servers or extensions with external side effects. Mutation belongs outside
+the status product contract.
 
 ### Credential leakage
 
 Control: connection strings are accepted through arguments/environment but never copied into structured/text reports. Driver errors are sanitized before display (`src/sanitize.ts`): the connection string, its `user:password@` prefix, percent-encoded password forms, and `password=` fragments are redacted, and the original error is never printed. Tests assert the invariant end-to-end (`tests/sanitize.test.ts`, `tests/cli.test.ts`). Tests and bug templates warn against posting real credentials. Documented guidance prefers `DATABASE_URL` over `--database-url` to keep credentials out of shell history and process listings.
+
+Commander parser errors are sanitized before being written, as well as the
+final caught diagnostic. Credential inputs are captured before argument parsing
+from `DATABASE_URL`, both `--database-url` forms, and PostgreSQL URLs accidentally
+pasted into arguments. Usage failures keep stdout empty and retain exit code 2.
+
+The sanitizer covers raw/decoded/percent-encoded userinfo, including short
+passwords in identifiable `user:password@` context. Malformed percent escapes in
+one component do not bypass other redaction. Short standalone userinfo passwords
+are intentionally not replaced globally, to preserve unrelated diagnostic text.
+If PostgreSQL URL parsing fails on an invalid host or port, a redaction-only
+authority/query extractor still protects the credentials; it does not validate
+or authorize the connection.
+Query passwords retain their original encoded spelling as well as decoded and
+normalized forms, including lowercase/mixed-case percent escapes and `+` spaces.
+Every repeated `password`/`pass` query value is redacted, longest-first across
+query and userinfo secrets to avoid leaking overlapping suffixes. Partial
+`password=`/`pass=` fragments also cover quoted/escaped values and truncated
+quotes, even when no connection string was captured. Unit and subprocess regressions live in `tests/sanitize.test.ts` and
+`tests/secret-regression.test.ts`.
 
 ### Malicious SQL in a repository
 
@@ -52,6 +85,17 @@ an isolated disposable database.
 Journal tags are accepted only as root-level file names (no POSIX or Windows
 path separators). This prevents malformed repository metadata from making an
 audit read, hash, or replay a file outside the configured migrations directory.
+Journal and SQL paths are also resolved before reading: their symlink targets
+must remain inside the resolved migrations directory. In-directory symlinks
+and a symlink supplied as the migrations directory remain supported. Replay
+rechecks SQL-file containment when rereading each migration. Escapes are
+reported with the existing unreadable-file findings, without exposing the
+external target path.
+
+These checks do not sandbox SQL or prevent all concurrent directory-replacement
+races during a run. Replay detects SQL content changes before executing each
+migration, but still requires a trusted migration history and an isolated
+disposable database.
 
 ### SQL identifier injection
 
@@ -61,9 +105,29 @@ Custom migration schema/table names are identifier-quoted before query construct
 
 Controls include Dependabot, CodeQL, least-privilege workflow permissions, and normal review/CI gates. Published GitHub Action/release workflows should pin third-party action revisions according to the project's release security policy before stable distribution.
 
+Database URL masking escapes percent, CR, and LF before emitting workflow-command
+data; quoting alone cannot prevent a multiline input from forging a command.
+
 Composite Action inputs are mapped through environment variables and quoted as
 Bash array values. Caller-supplied paths/schema/table names are never
 interpolated into shell source.
+
+Finding messages include untrusted migration tags, paths and database
+identifiers. Plain Action logs escape CR/LF and legacy `##[` command prefixes
+so repository input cannot forge GitHub workflow commands. Summary cells encode
+ASCII punctuation as character references so findings cannot inject links,
+images, HTML, formatting or extra table cells, including in the stdout fallback.
+This is presentation-only; JSON findings and intentional, escaped error
+annotations retain their original content.
+
+`tests/action-command-execution.test.ts` exercises the actual embedded Bash/Node
+summary step with a malicious journal rendered by the built CLI, covering both
+summary-file and stdout-fallback paths while preserving intentional annotations.
+Unsupported Action modes are rejected with a fixed diagnostic that does not
+echo the input, keeping injected workflow commands and accidentally supplied
+secrets out of validation logs. Each invocation owns a fresh report; operational
+failures cannot reuse a previous passing verdict. Execution tests cover these
+controls together, including repeated invocations in the same runner directory.
 
 ### False reassurance
 
@@ -85,9 +149,33 @@ of these:
   sanitized before they reach stderr or the JSON report (invariant D11)
 - failing migration/statement is reported without dumping sensitive data
   unnecessarily (tag, breakpoint-chunk index, SQLSTATE, sanitized message)
+- the SQL string read for execution must match the hash from repository
+  inspection; a changed file stops replay before executing that migration or
+  recording a stale hash (earlier per-migration commits remain)
 - test suite includes a guard against accidental use of a production-style
   status URL (`tests/cli.test.ts` asserts replay never reads `DATABASE_URL`)
 
 ## Security changes
 
 Any change that adds write queries, telemetry, remote execution, automatic repair, or required hosted services changes this threat model and must update this document in the same PR.
+
+### Row-level security and complete history
+
+Both PostgreSQL adapters use `SET LOCAL row_security = off` inside an explicit
+read-only inspection transaction. This keeps the setting and metadata queries
+on one backend with transaction-pooling proxies, without leaking the setting
+to later users of that backend. PostgreSQL then raises an
+operational error if row-level security would filter a query, rather than
+returning a partial or empty history. This setting does **not** bypass RLS:
+roles that cannot see complete history must use an appropriately authorized
+inspection role. In particular, replay must not execute SQL merely because
+RLS hides existing migration rows. Owners not subject to forced RLS and roles
+with legitimate RLS bypass privileges continue to work normally.
+
+Inspection transactions finish before replay setup or migration SQL. An
+inspection or transaction-end failure aborts the operation; cleanup attempts
+rollback before closing the connection. This is not a concurrency lock for
+replay: isolated disposable targets remain required.
+
+Reference: [PostgreSQL 16 `row_security`](https://www.postgresql.org/docs/16/runtime-config-client.html#GUC-ROW-SECURITY).
+Transaction-pooling boundary: [PgBouncer features](https://www.pgbouncer.org/features.html).
