@@ -74,8 +74,11 @@ for package subprocesses and scale-fixture creation rather than hiding defects.
 The pg 8.23.1 patch (#76) retains Node 20 and incorporates upstream TLS-host
 validation and connection-lifecycle corrections. Published package source was
 reviewed rather than treating a dependency compatibility badge as proof.
-Next review the bounded Vitest 5 deferral (#78) and Node type patch (#100),
-retaining Node 20 and full database coverage.
+Vitest 5 deferral (#78) is bounded to `^5.0.0`; later majors need actual engine
+review rather than blanket assumptions. Current Vitest 5.1.2 and Commander
+15.1.0 both exclude Node 20, so #105/#106 must not land merely on green checks.
+Next review the Node type patch (#100), retaining Node 20 and full database
+coverage, then reconcile historical release-readiness documentation (#101).
 Keep #95 as the landing/backlog tracker. The public library API decision remains
 open before publication. No
 publication, release/tag, or milestone completion is authorized; #5 remains
