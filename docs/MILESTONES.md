@@ -219,7 +219,19 @@ Prepare, but do not publish without explicit maintainer authorization
 - CI green ✅
 - no release is published automatically ✅ (publication is maintainer-gated)
 
-All pre-publication criteria hold. GitHub Pre-release tag `v0.1.0-alpha.2`
+The preparation checks above record historical delivery, not current release
+authorization. **2026-12-01 review: M2 remains open.** Safety corrections and
+dependency patches have landed; combined-head validation includes all 300 tests
+on disposable PostgreSQL 16/18, supported Node checks, and packed consumers.
+Full and production-only audits report zero vulnerabilities. None of this
+authorizes publication or resolves #5's remaining checklist by implication.
+The maintainer must confirm release scope and the public-library export decision:
+Q1 says before stable release, whereas #5's first-prerelease checklist includes
+it before publication. Preserve the gate rather than silently choosing one.
+See [the November weekly review](reviews/2026-11-06.md) for historical evidence
+and `docs/AI_HANDOFF.md` for the current state; do not create duplicate issues.
+
+GitHub Pre-release tag `v0.1.0-alpha.2`
 points to verified commit `c6a6211`; Action consumers should pin that immutable
 tag. **npm publish has not been performed** and remains maintainer-gated (D14).
 A moving major Action tag (`@v1`) must not be created while still pre-alpha.
@@ -390,6 +402,18 @@ Make the useful checks easy to add to a repository without requiring a custom CI
 ## M5 — Compatibility and policy hardening ⏳
 
 Depends on: real usage from M1–M4.
+
+**Historical 2026-11-06 gate review: not complete.** The output evolution policy and
+finding registry are delivered (`docs/OUTPUT_CONTRACT.md`,
+`tests/output-contract.test.ts`, `tests/findings-registry.test.ts`). At that review,
+CI proved Node 20/22 and PostgreSQL 16 only; proposed Kit, Node 24, and PostgreSQL
+18 coverage was still in open PRs. Relevant replay-equivalence and history
+safety corrections were also unlanded. No real-user suppression requirement or
+repeated adapter demand was found in the open issues. Keep suppression deferred
+and do not advance to M6. The next task then was review/landing and combined-head
+validation of existing safety fixes, tracked by #95, not another implementation
+milestone. See [the weekly review](reviews/2026-11-06.md). This is a dated
+assessment; the 2026-12-01 handoff records subsequently landed corrections.
 
 ### Goal
 

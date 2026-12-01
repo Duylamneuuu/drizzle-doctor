@@ -79,8 +79,10 @@ review rather than blanket assumptions. Current Vitest 5.1.2 and Commander
 15.1.0 both exclude Node 20, so #105/#106 must not land merely on green checks.
 The Node type patch (#100) stays within the existing 26.x development-type
 dependency; it does not change supported runtime versions or introduce new API
-usage. Next reconcile historical release-readiness documentation (#101), keeping
-publication and public-API decisions with the maintainer.
+usage. Release-readiness review (#101) distinguishes historical preparation from
+current authorization. The highest-priority remaining task is the maintainer's
+release-scope/public-export decision in #5; M2 remains open. No new feature or
+release is needed merely to keep automation active.
 Keep #95 as the landing/backlog tracker. The public library API decision remains
 open before publication. No
 publication, release/tag, or milestone completion is authorized; #5 remains
@@ -174,11 +176,51 @@ testing has happened. Do not create a moving `@v1` Action tag.
 
 ## 4. Current priority
 
-The next remaining **maintainer-gated** item is **npm publish (M2.5 / D14)**.
-Do not publish to npm. M4 Action source + GitHub tag `v0.1.0-alpha.2` exist;
-consumers pin `@v0.1.0-alpha.2`. A moving `@v1` tag must not be created
-while still pre-alpha. Post-release docs closeout (P2.1 recipes, ACTION.md
-pin, changelog fold) is the current non-gated M4 follow-up.
+### Current release gate — 2026-12-01
+
+The reviewed safety, replay, compatibility, validation-timeout, and compatible
+dependency work is now integrated on main. The full suite has 300 tests; local
+disposable PostgreSQL 16 and CI PostgreSQL 16/18 validation have no skips. CI
+retains Node 20/22 and adds Node 24, with packed consumers on 22/24. Full and
+production-only dependency audits report zero vulnerabilities. These are mainline
+verification results, not a released package or approval to move an Action tag.
+
+M2 remains open under #5. The registry still returns E404 for `drizzle-doctor`;
+that is not proof of name ownership or permission to publish. The maintainer must
+authorize any npm publication or new release/tag and confirm release scope.
+There is a documentation inconsistency to resolve: Q1 in `docs/DECISIONS.md`
+places the public-library API decision before stable release, while #5's first
+prerelease checklist and earlier handoff wording place it before publication.
+Do not silently choose the weaker interpretation or change exports; request the
+maintainer's disposition in #5. Commander 15 still excludes Node 20; its major
+upgrade remains blocked, and Vitest 5 is deferred by the bounded policy above.
+
+### Historical weekly gate review — 2026-11-06
+
+This snapshot predates the merged fixes recorded in the 2026-12-01 maintenance
+follow-up above; use that follow-up for the current landing queue. The report
+below retains the evidence and decision at review time.
+
+**2026-11-06 decision — DO NOT RELEASE.** See
+[the report](reviews/2026-11-06.md). Main is still `cbfaf07`; no work merged
+since the 2026-10-16 review. M2 is not gated only on npm publication: known
+unlanded safety corrections prevent a release-ready declaration; development
+dependency advisories and the Q1 library-API checklist also need explicit
+disposition. M5 remains
+incomplete; do not start M6 or invent suppression/adapters without user demand.
+
+Highest-value next task: maintainer review and sequential landing of existing
+fixes under #95, then combined-head CI/integration/package validation. Review
+#96 (PostgreSQL), #97 plus its stacked follow-up #99 (credentials), #98 (Action),
+and #93 (development dependency patches); preserve independent follow-ups such
+as #59, #66, #70, #79, and #87. These are proposals, not merged behavior or
+approval. Do not duplicate the queue or close superseded PRs before replacements
+land. Keep release tracking in #5. npm publication credentials are unavailable
+in this environment. No release/tag/version change is justified now.
+
+M4 Action source + GitHub tag `v0.1.0-alpha.2` exist; consumers pin
+`@v0.1.0-alpha.2`. A moving `@v1` tag must not be created while still pre-alpha.
+Earlier dated handoffs below are historical, not current release clearance.
 
 M2 progress as of 2026-09-04 (see `docs/MILESTONES.md` for detailed status):
 
@@ -188,8 +230,9 @@ M2 progress as of 2026-09-04 (see `docs/MILESTONES.md` for detailed status):
 - M2.4 delivered: machine-readable output contract defined in `docs/OUTPUT_CONTRACT.md` (exit codes, finding fields, command-level JSON shape, stable vs provisional fields, evolution policy); reports now carry `formatVersion: 1`; shape pinned by `tests/output-contract.test.ts` (P0.8/Q2)
 - M2.5 prepared (2026-09-04; hardening release updated 2026-09-16): name availability checked (`drizzle-doctor` free on npm), current version `0.1.0-alpha.2` (package.json + lockfile), `CHANGELOG.md` prerelease sections written, `npm pack --dry-run` clean (43 files: dist/README/LICENSE/package.json), tarball smoke verified by CI `package-smoke` and local CLI runs, provenance (`npm publish --provenance` via GitHub OIDC) recommended but not decided. The npm publish itself remains maintainer-gated (D14/AGENTS.md); no npm publication was performed.
 
-All M2 pre-publication acceptance criteria hold; M2 stays 🚧 only for the
-maintainer-authorized publish step.
+That September preparation assessment is historical, not a current release-ready
+declaration. Use the current release gate above and #5 for unresolved checklist
+items and maintainer authorization.
 
 Open Dependabot PRs as of 2026-09-04: @types/node 26.4.0 merged (#8). commander 15 still blocked (declares `engines: node >=22.12.0`; do not merge while Node 20 is supported, D9 — commander 14 receives security updates until May 2027, so there is no security pressure). typescript 7.0.2 reviewed as compatible (engines `node >=16.20.0`, CI green on Node 20/22, devDependency only) but left open for the maintainer's toolchain-major decision. Both status notes are recorded on the PRs themselves (#7, #10).
 
