@@ -8,6 +8,9 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Fixed
 
+- redact PostgreSQL userinfo and query secrets even when an invalid host or port
+  prevents URL parsing; keep connection validation in the database driver
+
 - redact short URL userinfo passwords when diagnostics normalize percent-encoded
   username spelling, without replacing unrelated short text
 - redact standalone userinfo/query passwords when diagnostics independently

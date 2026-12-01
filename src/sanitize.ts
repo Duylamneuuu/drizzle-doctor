@@ -22,6 +22,28 @@ function decodeCredential(value: string): string {
   }
 }
 
+// Extract secrets even when an invalid host/port makes URL parsing fail.
+// This fallback is for redaction only: it never validates a connection or
+// changes which connection strings the PostgreSQL driver accepts.
+function credentialParts(value: string): Pick<URL, 'username' | 'password' | 'search'> | undefined {
+  try {
+    return new URL(value);
+  } catch {
+    const authority = /^postgres(?:ql)?:\/\/([^/?#]*)/i.exec(value)?.[1];
+    if (authority === undefined) return undefined;
+    const at = authority.lastIndexOf('@');
+    const userinfo = at < 0 ? '' : authority.slice(0, at);
+    const colon = userinfo.indexOf(':');
+    const beforeFragment = value.split('#', 1)[0]!;
+    const query = beforeFragment.indexOf('?');
+    return {
+      username: colon < 0 ? userinfo : userinfo.slice(0, colon),
+      password: colon < 0 ? '' : userinfo.slice(colon + 1),
+      search: query < 0 ? '' : beforeFragment.slice(query),
+    };
+  }
+}
+
 // Preserve the supplied spelling as well as URL-decoded and normalized forms.
 // Percent escapes are case-insensitive; URLSearchParams loses their raw form.
 function credentialForms(raw: string, decoded: string): string[] {
@@ -64,7 +86,8 @@ export function redactConnectionString(message: string, connectionString?: strin
   let redacted = replaceAll(message, connectionString, REDACTED);
 
   try {
-    const url = new URL(connectionString);
+    const url = credentialParts(connectionString);
+    if (!url) return redactPasswordFragments(redacted);
     const user = decodeCredential(url.username);
     const password = decodeCredential(url.password);
     const passwordForms = new Set(credentialForms(url.password, password));
@@ -96,7 +119,7 @@ export function redactConnectionString(message: string, connectionString?: strin
       redacted = redacted.replace(new RegExp(credentialPattern(value), 'g'), () => REDACTED);
     }
   } catch {
-    // Not URL-parseable (keyword/value form, scheme-less, malformed). The
+    // Unrecognized credential form (for example keyword/value or scheme-less). The
     // whole-string replacement above still covers it; the generic
     // `password=` pass below covers partial fragments.
   }

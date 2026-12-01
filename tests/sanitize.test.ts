@@ -242,6 +242,17 @@ describe('redactConnectionString', () => {
       .toBe('driver: axb%2F%3asecret [REDACTED]');
   });
 
+  it.each([
+    ['postgres://u:secret@db:bad/app', 'connect failed at u:secret@db:bad/app', 'connect failed at u:[REDACTED]@db:bad/app'],
+    ['postgres://u:secret@db:99999/app', 'authentication failed: secret', 'authentication failed: [REDACTED]'],
+    ['postgres://u:x@db:bad/app', 'login failed at u:x@db; unrelated x', 'login failed at u:[REDACTED]@db; unrelated x'],
+    ['postgres://doc%2ftor:long%2f%3asecret@[broken/app', 'login doc%2Ftor:long%2F%3asecret@mirror', 'login doc%2Ftor:[REDACTED]@mirror'],
+    ['postgres://u:secret@db:bad/app?password=first%2f%3asecret&pass=second', 'driver: secret first%2F%3asecret second', 'driver: [REDACTED] [REDACTED] [REDACTED]'],
+    ['postgres://db:bad/app?password=first%2f%3asecret', 'driver: first%2F%3asecret', 'driver: [REDACTED]'],
+  ])('redacts credential fragments despite an invalid URL authority (%s)', (url, message, expected) => {
+    expect(redactConnectionString(message, url)).toBe(expected);
+  });
+
   it('redacts credential fragments without a connection string', () => {
     expect(redactConnectionString("login rejected: password='first second' host=db")).toBe(
       'login rejected: password=[REDACTED] host=db',

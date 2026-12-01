@@ -466,6 +466,9 @@ CLI parser diagnostics are sanitized before Commander writes them, not only
 when connection errors are caught. `tests/sanitize.test.ts` covers short and
 malformed userinfo, quoted/escaped fragments, and repeated/overlapping query
 passwords, including original mixed/lowercase percent escapes and `+` spaces.
+PR #97 also incorporates #99's mixed percent-escape matching and a redaction-only
+fallback for invalid PostgreSQL URL hosts/ports. Six invalid-authority cases
+failed before that fallback and passed afterward.
 Ten query-encoding regressions failed before the follow-up fix in PR #97;
 the full suite then passed 178 tests with disposable PostgreSQL 16.
 `tests/secret-regression.test.ts` covers usage errors and status/replay

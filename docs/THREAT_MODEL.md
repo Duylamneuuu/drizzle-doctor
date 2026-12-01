@@ -63,6 +63,9 @@ The sanitizer covers raw/decoded/percent-encoded userinfo, including short
 passwords in identifiable `user:password@` context. Malformed percent escapes in
 one component do not bypass other redaction. Short standalone userinfo passwords
 are intentionally not replaced globally, to preserve unrelated diagnostic text.
+If PostgreSQL URL parsing fails on an invalid host or port, a redaction-only
+authority/query extractor still protects the credentials; it does not validate
+or authorize the connection.
 Query passwords retain their original encoded spelling as well as decoded and
 normalized forms, including lowercase/mixed-case percent escapes and `+` spaces.
 Every repeated `password`/`pass` query value is redacted, longest-first across
