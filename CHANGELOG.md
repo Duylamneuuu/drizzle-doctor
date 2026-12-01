@@ -116,6 +116,8 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Changed
 
+- add Node 24 LTS to CI typecheck/test/build and packed-package consumer
+  validation while retaining Node 20 and 22 coverage
 - extend stable Drizzle Kit generated-journal compatibility evidence to
   0.31.11 with a frozen PostgreSQL fixture, pinned ORM reader equivalence
   assertions, and an explicit tested-version matrix; no runtime changes

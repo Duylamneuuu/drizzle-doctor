@@ -64,9 +64,14 @@ Fresh generation on 2026-12-01 reproduced both committed SQL files byte-for-byte
 these fixtures establish reader compatibility, not successful database execution.
 
 PostgreSQL CI (#62) now exercises 16 and 18 independently on Node 22, with no
-claim about untested intermediate majors. Next review #71's additive Node 24
-coverage, retaining Node 20. Keep #95 as the landing/backlog tracker. The public library API
-decision remains open before publication. No
+claim about untested intermediate majors. Node CI (#71) covers 20/22/24 and
+packed consumers on 22/24, retaining the Node 20 support floor. The current
+matrix is consolidated in `docs/COMPATIBILITY.md`.
+
+Next review #63's bounded packaging-test timeout, then #67's scale-test timeout;
+preserve all artifact assertions and the existing inspection performance guard.
+Keep #95 as the landing/backlog tracker. The public library API decision remains
+open before publication. No
 publication, release/tag, or milestone completion is authorized; #5 remains
 maintainer-gated.
 
@@ -141,7 +146,7 @@ The repository already contains the v0.1 core:
 - text and JSON output
 - deterministic exit codes
 - unit tests and PostgreSQL integration CI
-- Node 20 and Node 22 CI coverage
+- Node 20, 22, and 24 CI coverage
 - CodeQL, Dependabot, security/contribution docs
 
 The repository also contains the completed M1 validation milestone:

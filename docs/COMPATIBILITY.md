@@ -24,10 +24,10 @@ claim that every version between the listed versions has been tested.
 
 | Surface | Versions | Evidence |
 | --- | --- | --- |
-| Node.js | 20, 22 | Typecheck, full non-database test suite, build |
+| Node.js | 20, 22, 24 | Typecheck, full non-database test suite, build |
 | Drizzle ORM | 0.45.4 (current pin); 0.45.2 (historical baseline) | `tests/upstream-semantics.test.ts`; source review recorded below |
 | PostgreSQL | 16, 18, each on Node.js 22 | `tests/postgres.integration.test.ts` and `tests/replay.integration.test.ts` in separate CI service containers |
-| Packed CLI | Node.js 22 | Tarball installation and CLI smoke test in a fresh consumer project |
+| Packed CLI | Node.js 22, 24 | Tarball installation and CLI smoke test in a fresh consumer project |
 
 The PostgreSQL jobs run the full test suite with `TEST_DATABASE_URL`, covering
 read-only migration-state inspection and opt-in disposable replay (including
@@ -46,6 +46,12 @@ stable reader; tags/timestamps are not part of the hash. Re-verified against the
 current npm stable `drizzle-orm@0.45.4` on 2026-10-14 and pinned by
 `tests/upstream-semantics.test.ts`. Hash-only timestamp mismatch diagnostics must
 therefore list all local candidates rather than infer a unique migration identity.
+
+Node 24 is an [LTS release](https://nodejs.org/en/about/previous-releases).
+Its CI coverage supplements, rather than replaces, the supported Node 20
+and 22 checks. The package's Node `>=20` requirement is unchanged. Passing
+unit tests on a Node version does not establish PostgreSQL integration
+coverage on that runtime or compatibility with other Drizzle versions.
 
 ## Verified semantics
 

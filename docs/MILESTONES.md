@@ -144,7 +144,7 @@ Make the CLI installable and predictable for early external users without preten
 
 #### M2.1 Reproducible dependency install ✅
 
-- `package-lock.json` is committed and both CI jobs install with `npm ci` (Node 20/22 matrix)
+- `package-lock.json` is committed and CI jobs install with `npm ci` (Node 20/22/24 matrix)
 - README development quick start documents the reproducible install path
 
 #### M2.2 Package surface verification ✅
@@ -416,8 +416,9 @@ Track tested combinations of:
 Do not claim support solely because compilation succeeds.
 
 CI covers PostgreSQL 16 and 18 independently on Node.js 22, alongside the
-Node.js 20/22 non-database matrix. See `docs/COMPATIBILITY.md` for the exact
-test evidence and exclusions; untested intermediate versions are not claimed.
+Node.js 20/22/24 non-database matrix and packed-package consumers on Node 22/24.
+See `docs/COMPATIBILITY.md` for the exact test evidence and exclusions; untested
+intermediate versions are not claimed.
 
 #### M5.2 Stable finding schema
 
