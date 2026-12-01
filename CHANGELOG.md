@@ -12,6 +12,12 @@ The project intends to follow Semantic Versioning once packages are published.
   migrations share identical SQL hashes, instead of attributing the row to the
   last journal entry; unique-match details, error severity, and migration state
   classification are unchanged
+- compute the database migration high-watermark without spreading every row
+  into a function call, preventing an analyzer crash on very large histories
+  while preserving duplicate-timestamp errors and skipped-migration detection
+- Preserve raw SQL breakpoint chunks during replay, matching Drizzle instead of
+  trimming BOM/nonbreaking-space prefixes into false successes. Empty chunks
+  also retain their upstream positions in failure statement indexes.
 
 - Reject fractional and unsafe journal timestamps with `JOURNAL_ENTRY_INVALID`
   before database inspection or replay, instead of reporting a healthy
@@ -96,6 +102,10 @@ The project intends to follow Semantic Versioning once packages are published.
   (GHSA-68fv-2mgg-jv7q)
 
 ### Changed
+
+- Escape terminal control characters and embedded line breaks in human-readable
+  reports to prevent untrusted migration metadata from executing terminal
+  escapes or forging result lines. JSON data and exit codes are unchanged.
 
 - bump the pinned `drizzle-orm` devDependency from 0.45.2 to 0.45.4 after diffing
   the published packages (new Netlify DB driver and a `postgres-js`
