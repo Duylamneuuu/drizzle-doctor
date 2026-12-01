@@ -22,6 +22,11 @@ Migration SQL and journal files are treated as input data for `repo` and `status
 
 For production use, prefer a database role that can read the migration metadata but cannot modify schema/data.
 
+Table discovery uses PostgreSQL's system catalog rather than the
+privilege-filtered `information_schema.tables` view. An existing migration
+table without `SELECT` permission must fail inspection (CLI exit `2`), not
+produce a missing-table finding or a successful pending-only report.
+
 ### Reports and logs
 
 Reports may contain:
@@ -37,11 +42,37 @@ They must not contain the database URL or credentials.
 
 ### Accidental production mutation
 
-Control: core database status adapter uses read queries only. Mutation belongs outside the product contract.
+Control: the status adapter runs metadata queries in a server-enforced
+`READ ONLY` transaction. A `SELECT` alone is insufficient: metadata views or
+row-security functions can invoke ordinary database writes. Those writes are
+rejected during inspection. Least-privilege credentials remain required as
+defense in depth; PostgreSQL read-only mode is not a sandbox for untrusted
+servers or extensions with external side effects. Mutation belongs outside
+the status product contract.
 
 ### Credential leakage
 
 Control: connection strings are accepted through arguments/environment but never copied into structured/text reports. Driver errors are sanitized before display (`src/sanitize.ts`): the connection string, its `user:password@` prefix, percent-encoded password forms, and `password=` fragments are redacted, and the original error is never printed. Tests assert the invariant end-to-end (`tests/sanitize.test.ts`, `tests/cli.test.ts`). Tests and bug templates warn against posting real credentials. Documented guidance prefers `DATABASE_URL` over `--database-url` to keep credentials out of shell history and process listings.
+
+Commander parser errors are sanitized before being written, as well as the
+final caught diagnostic. Credential inputs are captured before argument parsing
+from `DATABASE_URL`, both `--database-url` forms, and PostgreSQL URLs accidentally
+pasted into arguments. Usage failures keep stdout empty and retain exit code 2.
+
+The sanitizer covers raw/decoded/percent-encoded userinfo, including short
+passwords in identifiable `user:password@` context. Malformed percent escapes in
+one component do not bypass other redaction. Short standalone userinfo passwords
+are intentionally not replaced globally, to preserve unrelated diagnostic text.
+If PostgreSQL URL parsing fails on an invalid host or port, a redaction-only
+authority/query extractor still protects the credentials; it does not validate
+or authorize the connection.
+Query passwords retain their original encoded spelling as well as decoded and
+normalized forms, including lowercase/mixed-case percent escapes and `+` spaces.
+Every repeated `password`/`pass` query value is redacted, longest-first across
+query and userinfo secrets to avoid leaking overlapping suffixes. Partial
+`password=`/`pass=` fragments also cover quoted/escaped values and truncated
+quotes, even when no connection string was captured. Unit and subprocess regressions live in `tests/sanitize.test.ts` and
+`tests/secret-regression.test.ts`.
 
 ### Malicious SQL in a repository
 
@@ -97,3 +128,24 @@ of these:
 ## Security changes
 
 Any change that adds write queries, telemetry, remote execution, automatic repair, or required hosted services changes this threat model and must update this document in the same PR.
+
+### Row-level security and complete history
+
+Both PostgreSQL adapters use `SET LOCAL row_security = off` inside an explicit
+read-only inspection transaction. This keeps the setting and metadata queries
+on one backend with transaction-pooling proxies, without leaking the setting
+to later users of that backend. PostgreSQL then raises an
+operational error if row-level security would filter a query, rather than
+returning a partial or empty history. This setting does **not** bypass RLS:
+roles that cannot see complete history must use an appropriately authorized
+inspection role. In particular, replay must not execute SQL merely because
+RLS hides existing migration rows. Owners not subject to forced RLS and roles
+with legitimate RLS bypass privileges continue to work normally.
+
+Inspection transactions finish before replay setup or migration SQL. An
+inspection or transaction-end failure aborts the operation; cleanup attempts
+rollback before closing the connection. This is not a concurrency lock for
+replay: isolated disposable targets remain required.
+
+Reference: [PostgreSQL 16 `row_security`](https://www.postgresql.org/docs/16/runtime-config-client.html#GUC-ROW-SECURITY).
+Transaction-pooling boundary: [PgBouncer features](https://www.pgbouncer.org/features.html).
