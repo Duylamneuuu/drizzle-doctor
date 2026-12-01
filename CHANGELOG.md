@@ -12,6 +12,15 @@ The project intends to follow Semantic Versioning once packages are published.
   into a function call, preventing an analyzer crash on very large histories
   while preserving duplicate-timestamp errors and skipped-migration detection
 
+- Reject fractional and unsafe journal timestamps with `JOURNAL_ENTRY_INVALID`
+  before database inspection or replay, instead of reporting a healthy
+  repository that PostgreSQL cannot store or the analyzer cannot compare
+  reliably. Nonnegative safe integer timestamps remain accepted.
+
+- reject PostgreSQL migration rows with a null `created_at` instead of
+  coercing them to timestamp zero; `status` exits 2 when the migration
+  high-watermark cannot be reliably determined
+
 - Replay now bounds statements on PostgreSQL as well as the client, cancelling
   long-running statements rather than leaving them executing after a timeout
   is reported. The failing migration rolls back, later migrations are not
@@ -86,6 +95,10 @@ The project intends to follow Semantic Versioning once packages are published.
   (GHSA-68fv-2mgg-jv7q)
 
 ### Changed
+
+- Escape terminal control characters and embedded line breaks in human-readable
+  reports to prevent untrusted migration metadata from executing terminal
+  escapes or forging result lines. JSON data and exit codes are unchanged.
 
 - bump the pinned `drizzle-orm` devDependency from 0.45.2 to 0.45.4 after diffing
   the published packages (new Netlify DB driver and a `postgres-js`
