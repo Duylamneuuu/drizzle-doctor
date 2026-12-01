@@ -71,8 +71,11 @@ matrix is consolidated in `docs/COMPATIBILITY.md`.
 Validation timeout fixes (#63/#67) retain every artifact assertion and the
 30-second inspection performance guard; their bounded outer allowances account
 for package subprocesses and scale-fixture creation rather than hiding defects.
-Next review the compatible pg patch (#76), the bounded Vitest 5 deferral (#78),
-and the Node type patch (#100), retaining Node 20 and full database coverage.
+The pg 8.23.1 patch (#76) retains Node 20 and incorporates upstream TLS-host
+validation and connection-lifecycle corrections. Published package source was
+reviewed rather than treating a dependency compatibility badge as proof.
+Next review the bounded Vitest 5 deferral (#78) and Node type patch (#100),
+retaining Node 20 and full database coverage.
 Keep #95 as the landing/backlog tracker. The public library API decision remains
 open before publication. No
 publication, release/tag, or milestone completion is authorized; #5 remains
