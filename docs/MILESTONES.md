@@ -220,13 +220,16 @@ Prepare, but do not publish without explicit maintainer authorization
 - no release is published automatically ✅ (publication is maintainer-gated)
 
 The preparation checks above record historical delivery, not current release
-authorization. **2026-11-06 review: M2 remains open.** Known unlanded safety
-fixes and development dependency advisories must be resolved and the integrated
-head revalidated before publication; npm credentials are also unavailable in
-the review environment. The public-library API decision (Q1 / issue #5) remains
-unresolved. See [the weekly review](reviews/2026-11-06.md) for evidence and the
-landing queue at that date; do not create duplicate release issues. The later
-2026-12-01 follow-up in `docs/AI_HANDOFF.md` records fixes that have since landed.
+authorization. **2026-12-01 review: M2 remains open.** Safety corrections and
+dependency patches have landed; combined-head validation includes all 300 tests
+on disposable PostgreSQL 16/18, supported Node checks, and packed consumers.
+Full and production-only audits report zero vulnerabilities. None of this
+authorizes publication or resolves #5's remaining checklist by implication.
+The maintainer must confirm release scope and the public-library export decision:
+Q1 says before stable release, whereas #5's first-prerelease checklist includes
+it before publication. Preserve the gate rather than silently choosing one.
+See [the November weekly review](reviews/2026-11-06.md) for historical evidence
+and `docs/AI_HANDOFF.md` for the current state; do not create duplicate issues.
 
 GitHub Pre-release tag `v0.1.0-alpha.2`
 points to verified commit `c6a6211`; Action consumers should pin that immutable
@@ -400,14 +403,14 @@ Make the useful checks easy to add to a repository without requiring a custom CI
 
 Depends on: real usage from M1–M4.
 
-**2026-11-06 gate review: not complete.** The output evolution policy and
+**Historical 2026-11-06 gate review: not complete.** The output evolution policy and
 finding registry are delivered (`docs/OUTPUT_CONTRACT.md`,
-`tests/output-contract.test.ts`, `tests/findings-registry.test.ts`). Current CI
-proves Node 20/22 and PostgreSQL 16 only; proposed Kit, Node 24, and PostgreSQL
-18 coverage is still in open PRs. Relevant replay-equivalence and history
-safety corrections are also unlanded. No real-user suppression requirement or
+`tests/output-contract.test.ts`, `tests/findings-registry.test.ts`). At that review,
+CI proved Node 20/22 and PostgreSQL 16 only; proposed Kit, Node 24, and PostgreSQL
+18 coverage was still in open PRs. Relevant replay-equivalence and history
+safety corrections were also unlanded. No real-user suppression requirement or
 repeated adapter demand was found in the open issues. Keep suppression deferred
-and do not advance to M6. The next task is review/landing and combined-head
+and do not advance to M6. The next task then was review/landing and combined-head
 validation of existing safety fixes, tracked by #95, not another implementation
 milestone. See [the weekly review](reviews/2026-11-06.md). This is a dated
 assessment; the 2026-12-01 handoff records subsequently landed corrections.

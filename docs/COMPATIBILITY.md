@@ -8,18 +8,19 @@ tool models Drizzle migration semantics that can change upstream.
 
 - Package: `drizzle-orm@0.45.4` (pinned as an exact devDependency for the
   compatibility tests in `tests/upstream-semantics.test.ts`)
-- Verified: 2026-09-02 against `0.45.2`; `0.45.4` re-verified 2026-11-06
-  against npm-published sources (see the weekly watch below)
+- Verified: 2026-09-02 against `0.45.2`; `0.45.4` re-verified 2026-12-01
+  against the npm-published reader, PostgreSQL dialect, and Node session source.
+  The stable registry version remains `0.45.4`; earlier watches below are dated.
 - Source references (at verification time):
   - `readMigrationFiles`, migration file reading/hash logic:
     https://github.com/drizzle-team/drizzle-orm/blob/main/drizzle-orm/src/migrator.ts
   - PostgreSQL migrator, high-watermark logic and migration table DDL:
     https://github.com/drizzle-team/drizzle-orm/blob/main/drizzle-orm/src/pg-core/dialect.ts
 
-## Upstream watch (2026-11-06)
+## Historical upstream watch (2026-11-06)
 
-Registry `latest` remains ORM **0.45.4**, with Kit **0.31.11**; both `rc` tags
-remain **1.0.0-rc.5** (`beta`: **1.0.0-beta.22**, no `next` tag). Comparing
+At that review, registry `latest` was ORM **0.45.4**, with Kit **0.31.11**; both
+`rc` tags were **1.0.0-rc.5** (`beta`: **1.0.0-beta.22**, no `next` tag). Comparing
 published ORM 0.45.2 and 0.45.4 found byte-identical `migrator.js` and
 `pg-core/dialect.js`: no change to journal fields, whole-file hashes,
 `created_at`, migration table defaults, timestamp high-watermark, or raw
