@@ -6,6 +6,10 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     ignore:
+      # Commander 15 excludes Node 20; defer only this verified major.
+      # Review later majors against their published Node requirements.
+      - dependency-name: commander
+        versions: ["^15.0.0"]
       # Vitest 5 excludes Node 20; keep the ignore bounded to this known major.
       # Review later majors against the supported Node floor before accepting.
       - dependency-name: vitest
