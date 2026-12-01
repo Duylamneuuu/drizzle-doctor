@@ -116,6 +116,10 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Changed
 
+- update the PostgreSQL driver to `pg@8.23.1` and its compatible connection/
+  protocol patches, including upstream IP-address TLS certificate validation
+  and connection-lifecycle fixes; Node 20 support is retained
+
 - add Node 24 LTS to CI typecheck/test/build and packed-package consumer
   validation while retaining Node 20 and 22 coverage
 - extend stable Drizzle Kit generated-journal compatibility evidence to

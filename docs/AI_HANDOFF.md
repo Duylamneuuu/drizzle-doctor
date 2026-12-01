@@ -71,8 +71,16 @@ matrix is consolidated in `docs/COMPATIBILITY.md`.
 Validation timeout fixes (#63/#67) retain every artifact assertion and the
 30-second inspection performance guard; their bounded outer allowances account
 for package subprocesses and scale-fixture creation rather than hiding defects.
-Next review the compatible pg patch (#76), the bounded Vitest 5 deferral (#78),
-and the Node type patch (#100), retaining Node 20 and full database coverage.
+The pg 8.23.1 patch (#76) retains Node 20 and incorporates upstream TLS-host
+validation and connection-lifecycle corrections. Published package source was
+reviewed rather than treating a dependency compatibility badge as proof.
+Vitest 5 deferral (#78) is bounded to `^5.0.0`; later majors need actual engine
+review rather than blanket assumptions. Current Vitest 5.1.2 and Commander
+15.1.0 both exclude Node 20, so #105/#106 must not land merely on green checks.
+The Node type patch (#100) stays within the existing 26.x development-type
+dependency; it does not change supported runtime versions or introduce new API
+usage. Next reconcile historical release-readiness documentation (#101), keeping
+publication and public-API decisions with the maintainer.
 Keep #95 as the landing/backlog tracker. The public library API decision remains
 open before publication. No
 publication, release/tag, or milestone completion is authorized; #5 remains
