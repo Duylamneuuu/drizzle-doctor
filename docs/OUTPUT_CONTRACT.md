@@ -120,8 +120,8 @@ are Drizzle metadata-location identifiers, not secrets (D11).
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `tag` | `string` | Tag of the failing migration. |
-| `statement` | `number` | 1-based index of the failing Drizzle breakpoint chunk. |
-| `statementCount` | `number` | Total executed breakpoint chunks in the failing migration. |
+| `statement` | `number` | 1-based index of the failing Drizzle breakpoint chunk, counting empty chunks. |
+| `statementCount` | `number` | Total breakpoint chunks in the failing migration, including empty chunks. |
 | `code` | `string` (optional) | PostgreSQL SQLSTATE when the driver provided one. |
 | `message` | `string` | Sanitized database error message (credential-safe). |
 
@@ -137,6 +137,11 @@ Each finding object has exactly these fields; optional fields are **omitted**
 | `message` | `string` | What was observed. |
 | `hint` | `string` (optional) | What to inspect next. |
 | `details` | `object` (optional) | Structured context (ids, timestamps, hashes, tags). |
+
+For `DATABASE_TIMESTAMP_MISMATCH`, unique hash matches retain `tag` and
+`localCreatedAt` in `details`. Ambiguous hash matches instead supply a
+`localMatches` candidate array; consumers must not assume a singular migration
+identity. See [finding semantics](FINDINGS.md#timestamp-mismatch-identity).
 
 ## Optional fields
 
