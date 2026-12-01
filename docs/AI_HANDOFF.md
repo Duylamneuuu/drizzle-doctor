@@ -29,7 +29,8 @@ compatible. Unit regressions retain lifecycle ordering and verify every replay
 query carries its deadline, including rollback.
 
 Highest-priority remaining correctness work: review/land #59 (null database
-migration timestamps) and #81 (fractional/unsafe local journal timestamps). Issue #95 tracks the remaining landing backlog. No publication,
+migration timestamps) and #81 (fractional/unsafe local journal timestamps).
+Issue #95 tracks the remaining landing backlog. No publication,
 release/tag, or milestone completion is authorized; #5 remains maintainer-gated.
 
 ## 1. Mission
