@@ -8,6 +8,23 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Fixed
 
+- redact PostgreSQL userinfo and query secrets even when an invalid host or port
+  prevents URL parsing; keep connection validation in the database driver
+
+- redact short URL userinfo passwords when diagnostics normalize percent-encoded
+  username spelling, without replacing unrelated short text
+- redact standalone userinfo/query passwords when diagnostics independently
+  change the casing of percent escapes, while matching punctuation literally
+
+- redact query-string passwords in their original percent-encoded spelling,
+  including lowercase/mixed-case escapes and form-encoded spaces
+
+- sanitize CLI usage errors before Commander writes them, including credentials
+  in malformed options, unexpected arguments, and `DATABASE_URL`
+- redact short userinfo passwords, malformed/encoded credential components,
+  every repeated `password`/`pass` query value, and complete quoted/escaped
+  password fragments (also without a supplied URL); replace overlapping secrets
+  longest-first
 - Run PostgreSQL status inspection in a server-enforced read-only transaction,
   rejecting database writes invoked through metadata views or policies.
 - Refuse status/replay inspection when row-level security would filter migration
