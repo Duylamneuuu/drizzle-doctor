@@ -88,12 +88,14 @@ Patch/minor updates can be routine when compatibility and CI are clean. Major up
 
 Do not raise the supported Node version just to make a dependency PR easier to merge.
 
-Dependabot excludes Vitest 5 and later while Node 20 is supported. The published
-`vitest@5.0.3` engine range is `^22.12.0 || ^24.0.0 || >=26.0.0`, so a passing
+Dependabot excludes Vitest 5 while Node 20 is supported. The published
+`vitest@5.1.2` engine range is `^22.12.0 || ^24.0.0 || >=26.0.0`, so a passing
 Node 20 job does not establish supported compatibility: npm can install packages
 with an unsupported engine while only emitting a warning. Vitest 4 patch/minor
-updates remain eligible. Revisit the exclusion only after a maintainer-approved
-Node support-floor decision; do not raise the floor to accept this update.
+updates remain eligible. The `^5.0.0` exclusion is bounded to that known major;
+review later majors against their actual Node requirements rather than assuming
+future engines. Do not raise the support floor to accept an update without
+explicit maintainer approval.
 
 ## Evidence expected in an automated PR
 

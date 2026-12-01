@@ -6,10 +6,10 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     ignore:
-      # Vitest 5+ requires Node 22.12+; retain the supported Node 20 test matrix.
-      # Revisit only with an approved Node support-floor change.
+      # Vitest 5 excludes Node 20; keep the ignore bounded to this known major.
+      # Review later majors against the supported Node floor before accepting.
       - dependency-name: vitest
-        versions: [">=5"]
+        versions: ["^5.0.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
