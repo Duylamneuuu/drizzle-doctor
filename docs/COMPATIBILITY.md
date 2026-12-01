@@ -16,6 +16,12 @@ tool models Drizzle migration semantics that can change upstream.
   - PostgreSQL migrator, high-watermark logic and migration table DDL:
     https://github.com/drizzle-team/drizzle-orm/blob/main/drizzle-orm/src/pg-core/dialect.ts
 
+Identical SQL at distinct journal timestamps produces identical hashes in the
+stable reader; tags/timestamps are not part of the hash. Re-verified against the
+current npm stable `drizzle-orm@0.45.4` on 2026-10-14 and pinned by
+`tests/upstream-semantics.test.ts`. Hash-only timestamp mismatch diagnostics must
+therefore list all local candidates rather than infer a unique migration identity.
+
 ## Verified semantics
 
 ### Journal layout (`readMigrationFiles`)
@@ -28,6 +34,16 @@ tool models Drizzle migration semantics that can change upstream.
   - `tag` used as the SQL file name (`<tag>.sql`)
 - Extra journal fields (`version`, `dialect`, ...) are ignored by Drizzle.
   `drizzle-doctor` follows suit.
+
+`drizzle-doctor` requires `when` to be a nonnegative JavaScript safe integer.
+This is deliberate fail-fast validation: Drizzle passes `entry.when` through
+as `folderMillis` and inserts it into a PostgreSQL `bigint` column. Fractions
+cannot be stored there, and integers outside JavaScript's safe range cannot
+be compared reliably by this tool (the PostgreSQL reader enforces the same
+safe-integer boundary). Invalid values emit `JOURNAL_ENTRY_INVALID` before
+`status` connects or `replay` executes SQL. Rechecked against the current
+npm stable `drizzle-orm@0.45.4` on 2026-12-01, in `migrator.js` and
+`pg-core/dialect.js`; upstream itself does not validate this field.
 
 ### Hashing
 
@@ -66,6 +82,14 @@ tool models Drizzle migration semantics that can change upstream.
   ```
 
 - Rows are written as `(hash, created_at)` with `created_at = folderMillis`.
+- The column is nullable in the upstream DDL, but `NULL` is not a valid
+  migration timestamp. PostgreSQL sorts nulls first for upstream's
+  `order by created_at desc limit 1`, and Drizzle coerces that selected value
+  with `Number(...)`. `status` deliberately refuses null timestamps instead
+  of normalizing them to zero or claiming a reliable high-watermark. Like
+  timestamps outside JavaScript's safe-integer range, this is a command
+  failure (exit 2), not a migration finding. PostgreSQL integration tests
+  cover null rejection, safe-integer rejection, and valid zero timestamps.
 
 ### High-watermark apply decision
 
@@ -109,7 +133,7 @@ it deserve error severity?
 ## Replay semantics (M3)
 
 The `replay` command (`src/replay.ts`) models the upstream PostgreSQL migrator
-for execution, with two deliberate diagnostic deviations. Verified against the
+for execution, with the deliberate diagnostic deviations below. Verified against the
 same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`).
 
 ### Matches upstream
@@ -118,7 +142,13 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
   `PgDialect.migrate` (`CREATE SCHEMA IF NOT EXISTS`, `CREATE TABLE IF NOT
   EXISTS ... (id serial primary key, hash text not null, created_at bigint)`)
 - splits each migration's SQL on the literal `--> statement-breakpoint`
-  separator, exactly like `readMigrationFiles`
+  separator, exactly like `readMigrationFiles`, preserving every raw chunk
+  (including leading/trailing whitespace and empty chunks). Do not trim:
+  JavaScript removes BOM/nonbreaking-space characters that PostgreSQL rejects,
+  which can turn an upstream failure into a false replay success. Re-verified
+  2026-10-15 against the npm-published `drizzle-orm@0.45.4` sources
+  (`migrator.js`, `pg-core/dialect.js`) and differential PostgreSQL tests using
+  the real migrator in `tests/replay.integration.test.ts`.
 - executes chunks verbatim with the session's default `search_path` — the
   migrator does not set `search_path`, so unqualified objects land wherever
   the session points (typically `public`); replay does the same
@@ -129,17 +159,74 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
 ### Deliberate deviations (diagnostic, safe because the target is disposable)
 
 1. **Per-migration transactions.** The upstream migrator wraps the whole batch
-   in one transaction and rolls everything back on failure. replay instead
+   in one transaction and attempts to roll it back on failure. replay instead
    commits each migration individually so the first failing migration is
    precisely identified and the disposable database retains applied state up
    to the failure. Per-statement results are identical for ordinary DDL/DML
-   histories; exotic session/temp-state dependencies across migrations are
-   the only place behavior could differ.
+   histories; session/temp-state and transaction-dependent SQL can differ.
 2. **Strict-clean target.** replay refuses to start when the migration table
    already contains rows. A clean replay from zero is only meaningful on a
    fresh table; skipping already-applied migrations could silently validate a
    history that never applied end-to-end. Reset the disposable target and
    re-run to continue after a failure.
+3. **Exclusive replay session.** Before inspecting or creating the target,
+   replay acquires a non-blocking, session-level PostgreSQL advisory lock
+   keyed by the configured schema/table identifiers. It retains the lock
+   across migration commits until its dedicated connection closes. A competing
+   replay fails operationally (exit `2`) before DDL or migration execution,
+   rather than letting both runs pass the empty-table check. This coordinates
+   `drizzle-doctor` replays only, not upstream migrators or external writers.
+   Identifier truncation/quoting is reflected in the key; hash collisions can
+   conservatively refuse an unrelated target, never allow duplicate replay.
+   This is cooperative coordination, not an isolation/security boundary:
+   migration SQL that explicitly releases session advisory locks (for example,
+   `pg_advisory_unlock_all()`) can bypass it. Such session-control SQL must
+   not be used when relying on replay exclusion.
+
+4. **Bounded statements.** Replay sets a PostgreSQL statement timeout alongside
+   the client-side query timeout (30 seconds by default, configurable through
+   the library), so a client read timeout does not intentionally leave an
+   unbounded server statement. The server limit is set on the connected
+   session before target inspection; each query supplies its read timeout
+   explicitly. Connection URL parameters (including startup options) cannot
+   override these limits, and connection/SSL parsing is left to pg unchanged.
+   This is a per-statement safeguard, not an upstream migration semantic or
+   total replay deadline; trusted SQL can override session settings.
+
+### Transaction-control SQL is not contained
+
+Both replay and the stable upstream migrator forward SQL chunks verbatim;
+neither parses or forbids transaction-control commands in migration SQL.
+An explicit `COMMIT` can end the runner's transaction before a later chunk
+fails. Its rollback attempt cannot undo those committed changes, and the
+migration can leave objects behind without a migration-history row. An empty
+history table is therefore not proof of an untouched database, even after a
+failed replay. Reset the entire disposable target before retrying.
+
+Verified against the installed npm-published `drizzle-orm@0.45.4` source
+(`pg-core/dialect.js`, `PgDialect.migrate`, and
+`node-postgres/session.js`, `NodePgSession.transaction`): the migrator sends
+each chunk via `tx.execute(sql.raw(stmt))`, and the session attempts `rollback`
+on failure. `tests/replay.integration.test.ts` executes the explicit-commit
+failure case against both replay and the real upstream migrator. This is a
+documented execution limitation, not a reason to rewrite user SQL or broaden
+the replay target beyond an explicitly disposable database.
+
+### File integrity during replay
+
+Re-verified 2026-11-06 against the current stable npm tarball,
+`drizzle-orm@0.45.4`: `migrator.js` and `pg-core/dialect.js` match the installed
+pin byte-for-byte. No timestamp/hash or transaction semantics were changed.
+
+Upstream `readMigrationFiles` derives executable SQL and its SHA-256 hash from
+the same file read. Doctor inspects the repository before connecting, then
+reads each file again for replay. It verifies the hash of the exact SQL string
+it will execute against the inspected hash before starting that migration.
+A mismatch is an operational failure (CLI exit `2`), not a SQL failure finding:
+the changed migration is neither executed nor recorded with a stale hash.
+The migration schema/table may already have been created, and earlier
+per-migration commits remain. Reset the disposable target and rerun with an
+unchanged migration history.
 
 ### Replay finding mapping
 
@@ -256,3 +343,12 @@ Compared the npm tarballs of `drizzle-orm@0.45.2` (previous pin), `0.45.3` and
 - The `package.json` pin, the lockfile and `tests/upstream-semantics.test.ts`
   moved to `0.45.4`; the equivalence tests pass unchanged.
 - Not re-checked in this pass: `drizzle-kit` and the v1 release-candidate line.
+
+## Replay connection affinity
+
+Replay requires a direct PostgreSQL connection or a session-pooling endpoint.
+Transaction-pooling endpoints are unsupported: session advisory locks cannot
+reliably span replay transactions and may be left on a pooled backend. This
+restriction does not apply to read-only `status` inspection, whose explicit
+transaction pins its queries and transaction-local RLS guard to one backend.
+See the [PgBouncer feature matrix](https://www.pgbouncer.org/features.html).
