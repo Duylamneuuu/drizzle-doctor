@@ -90,7 +90,12 @@ runs:
           exit 0
         fi
         if [ -n "${DATABASE_URL:-}" ]; then
-          echo "::add-mask::$DATABASE_URL"
+          # Workflow-command data must escape percent before CR/LF; shell
+          # quoting alone does not stop a multiline value adding commands.
+          mask_value="${DATABASE_URL//'%'/'%25'}"
+          mask_value="${mask_value//$'\r'/'%0D'}"
+          mask_value="${mask_value//$'\n'/'%0A'}"
+          printf '::add-mask::%s\n' "$mask_value"
         fi
         args=("$mode" --migrations "$MIGRATIONS_INPUT")
         if [ "$mode" = 'status' ]; then

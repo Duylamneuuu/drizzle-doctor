@@ -47,7 +47,7 @@ function fixture() {
   `);
   let invocation = 0;
 
-  function audit(mode: string, exit = 0, temp = runnerTemp) {
+  function audit(mode: string, exit = 0, temp = runnerTemp, databaseUrl = '') {
     const output = path.join(root, `audit-${invocation++}.out`);
     writeFileSync(output, '');
     const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', auditScript], {
@@ -56,7 +56,7 @@ function fixture() {
         ...process.env, RUNNER_TEMP: temp, GITHUB_ACTION_PATH: actionPath,
         GITHUB_OUTPUT: output, MODE_INPUT: mode, MIGRATIONS_INPUT: './drizzle',
         MIGRATIONS_SCHEMA_INPUT: 'drizzle', MIGRATIONS_TABLE_INPUT: '__drizzle_migrations',
-        DATABASE_URL: '', FIXTURE_EXIT: String(exit), FIXTURE_MARKER: String(invocation),
+        DATABASE_URL: databaseUrl, FIXTURE_EXIT: String(exit), FIXTURE_MARKER: String(invocation),
       },
     });
     expect(result.error).toBeUndefined();
@@ -93,6 +93,14 @@ function fixture() {
 }
 
 describe('composite Action report isolation', () => {
+  it.each(['repo', 'status'])('escapes mask-command data in %s mode', (mode) => {
+    const f = fixture();
+    const databaseUrl = 'postgres://doctor:synthetic@db/app%0A\r\n::warning::injected';
+    const result = f.audit(mode, 0, f.runnerTemp, databaseUrl);
+    expect(result.stdout).toBe('::add-mask::postgres://doctor:synthetic@db/app%250A%0D%0A::warning::injected\n');
+    expect(result.stderr).toBe('');
+  });
+
   it('does not reuse a successful report for an invalid second invocation', () => {
     const f = fixture();
     expect(f.summary(f.audit('repo')).output).toBe('ok=true\n');
