@@ -16,11 +16,47 @@ PostgreSQL 16 and no skips; #58/#60/#83/#88/#92/#94/#99 are closed as superseded
 
 Merged #98 hardens Action reporting/isolation and multiline mask-command data;
 its 229-test integrated suite and all eight checks passed. #69/#73/#74/#90 are
-closed as superseded. File safety integration #102 preserves #66/#70 regressions
-and rejects escaping/special files and SQL changed before replay. Internal
-symlinks remain supported; this is not a complete filesystem-race sandbox.
-Next integrate replay cancellation/exclusion (#103). Issue #95 tracks the remaining landing backlog. No publication,
-release/tag, or milestone completion is authorized; #5 remains maintainer-gated.
+closed as superseded. Merged #102 preserves the #66/#70 regressions and rejects
+escaping/special files and SQL changed before replay; #66/#70 are closed. All
+244 tests passed without skips on its integrated head. Internal symlinks remain
+supported; this is not a complete filesystem-race sandbox.
+
+Replay safety integration #103 adds bounded client/server queries and a target
+session lock while retaining catalog/RLS preflight and contained SQL hashing.
+Replay requires a direct/session-pooled connection; transaction pooling is
+unsupported for its session lock. Status inspection remains transaction-pool
+compatible. Unit regressions retain lifecycle ordering and verify every replay
+query carries its deadline, including rollback.
+
+Timestamp hardening: #59 landed null database timestamp rejection without
+changing rows; #81 rejects fractional/unsafe parsed local journal timestamps
+before database access. Zero and safe-integer boundaries remain supported.
+Current stable `drizzle-orm@0.45.4` was rechecked on 2026-12-01.
+
+Text report hardening (#79) escapes C0/C1 controls and Unicode line separators
+inside data before joining formatter-owned lines; JSON values are unchanged.
+
+Replay chunk correction (#87) preserves every raw SQL breakpoint chunk, including
+BOM/nonbreaking-space prefixes and empty chunks. Differential PostgreSQL tests
+match the real Drizzle migrator's failures and statement positions; trimming must
+not turn an upstream SQL failure into a replay success.
+
+High-watermark calculation (#72) scans database rows without a variadic call,
+avoiding the JavaScript argument-limit crash on very large histories. The
+250,000-row regression preserves duplicate-timestamp and skip-hazard errors,
+including empty-table and negative-database-timestamp behavior.
+
+Ambiguous SQL-hash diagnostics (#64) retain all matching local migrations in
+journal order rather than falsely attributing a database timestamp mismatch to
+one arbitrary entry. Unique-match details, timestamp-first identity, summary
+counts, finding codes, and error severities are unchanged.
+
+Highest-priority remaining test gap: review/land #82's restricted-role replay
+regressions, including sequence-state proof that rejected histories execute no
+SQL; the production guard already landed in #96. Then review #86's differential
+transaction-control coverage. Keep #95 as the landing/backlog tracker. The public
+library API decision remains open before publication. No publication, release/tag,
+or milestone completion is authorized; #5 remains maintainer-gated.
 
 ## 1. Mission
 
@@ -350,6 +386,29 @@ Do not jump directly to broad adapter support or feature expansion. The active s
 
 See `docs/MILESTONES.md` for gates and exact completion criteria.
 
+### Replay runtime safety integration (2026-11-07)
+
+The current maintenance branch combines #68 (server-side statement cancellation)
+and #84 (session-level overlap prevention). Both affect replay's dedicated
+connection lifecycle. Keep the source PRs open until this integration is
+reviewed and landed; do not merge them independently on top of it.
+
+The integration retains both regression suites and adds a timeout/lock-release
+check. Local verification on disposable PostgreSQL 16 passed typecheck, all 130
+tests (none skipped), build, package dry-run (43 intended files), and diff
+checks. Fresh registry/tarball inspection confirmed stable `drizzle-orm@0.45.4`;
+its migrator and PostgreSQL dialect match the installed pin byte-for-byte.
+The timeout regression failed before the fix with a still-active backend.
+
+Replay acquires a nonblocking target lock before inspection/DDL, holds it across
+per-migration commits, and configures PostgreSQL statement timeouts
+alongside client timeouts. These coordinate cooperating replays, not external
+writers or SQL that changes session settings/releases locks. The target must
+still be explicitly disposable. No finding/JSON/Node support change.
+
+Maintainer landing of safety fixes tracked by #95 remains the priority; npm
+publication (#5), release tags, and moving Action tags remain gated.
+
 ## 5. Existing GitHub tasks
 
 Open issue tracking the next release gate:
@@ -525,6 +584,24 @@ Do not optimize for:
 
 Optimize for reproducible evidence that the tool catches migration-history problems correctly.
 
+### Replay timeout URL-override follow-up (2026-11-07, PR #103)
+
+Independent review reproduced a gap in the original connection-safety
+integration: pg connection-string parameters override Client defaults, so
+`statement_timeout=0` could leave SQL running after a client read timeout.
+Replay now sets the server timeout on the connected session before target
+inspection and supplies the read timeout explicitly on every query (including
+rollback). Connection and SSL settings remain parsed by pg; its handshake
+deadline uses the explicit Client option, not URL parameters.
+
+The timeout regression now covers ordinary URLs, a disabled server timeout,
+and conflicting URL deadlines/startup options. It verifies a shorter query
+succeeds before the long query fails, server activity stops, the migration
+rolls back, later migrations are skipped, and the target lock is released.
+The two new cases failed on the previous PR head. Local verification passed
+typecheck, all 132 tests across 18 files (none skipped) on disposable PostgreSQL
+16, build, package dry-run (43 intended files), and diff checks. Keep maintainer
+review and landing gates in place; do not treat green CI as approval.
 ## Maintenance — 2026-11-03: PostgreSQL safety integration
 
 - Main and the individual safety PRs were green, but combining #65 (catalog

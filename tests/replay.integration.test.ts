@@ -15,7 +15,7 @@ import path from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client } from 'pg';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { quoteIdentifier, readPostgresMigrationState } from '../src/postgres.js';
 import { replayMigrations } from '../src/replay.js';
@@ -72,7 +72,8 @@ suite('replayMigrations', () => {
   });
 
   afterEach(async () => {
-    await client.end();
+    // In particular, release locks even when a contention assertion fails.
+    await client?.end();
   });
 
   afterAll(async () => {
@@ -121,6 +122,59 @@ suite('replayMigrations', () => {
 
   });
 
+  it.each([
+    ['BOM-prefixed SQL', '\uFEFFselect 1;', 1],
+    ['nonbreaking-space-prefixed SQL', '\u00A0select 1;', 1],
+    ['BOM-only SQL', '\uFEFF', 1],
+    ['BOM after an empty chunk', '--> statement-breakpoint\n\uFEFFselect 1;', 2],
+  ] as const)('matches upstream rejection of %s without trimming chunks', async (_label, sql, statement) => {
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_raw' }],
+      { '0000_raw.sql': sql },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    expect(inspection.findings).toEqual([]);
+
+    // Exercise the real pinned migrator, not a hand-written approximation.
+    await expect(migrate(drizzle(client), {
+      migrationsFolder: dir,
+      migrationsSchema: schema,
+    })).rejects.toMatchObject({ cause: { code: '42601' } });
+    await resetTarget(client);
+
+    const result = await replayMigrations({
+      connectionString: connectionString!,
+      schema,
+      table: '__drizzle_migrations',
+      migrations: inspection.migrations,
+    });
+    expect(result).toMatchObject({
+      applied: 0,
+      firstFailure: { tag: '0000_raw', statement, statementCount: statement, code: '42601' },
+    });
+    const snapshot = await readPostgresMigrationState({ connectionString: connectionString!, schema });
+    expect(snapshot.rows).toEqual([]);
+  });
+
+  it('matches upstream success for empty and ASCII-whitespace chunks', async () => {
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_whitespace' }],
+      { '0000_whitespace.sql': '--> statement-breakpoint \tselect 1;\n--> statement-breakpoint\n \t\n--> statement-breakpoint' },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    await migrate(drizzle(client), { migrationsFolder: dir, migrationsSchema: schema });
+    const upstream = await readPostgresMigrationState({ connectionString: connectionString!, schema });
+    await resetTarget(client);
+
+    const result = await replayMigrations({
+      connectionString: connectionString!, schema, table: '__drizzle_migrations', migrations: inspection.migrations,
+    });
+    expect(result).toMatchObject({ applied: 1 });
+    expect(result.firstFailure).toBeUndefined();
+    const replay = await readPostgresMigrationState({ connectionString: connectionString!, schema });
+    expect(replay.rows).toEqual(upstream.rows);
+  });
+
   it.each([false, true])('replays healthy history through internal SQL symlinks: %s', async (useSymlinks) => {
     const { dir } = await migration(
       [
@@ -165,6 +219,13 @@ suite('replayMigrations', () => {
 
     const accounts = await client.query(`select name from ${q('accounts')}`);
     expect(accounts.rows).toEqual([{ name: 'alice' }]);
+
+    // The successful run released its session lock: retry reaches the usual
+    // non-empty-target refusal rather than an operational contention error.
+    const retry = await replayMigrations({
+      connectionString: connectionString!, schema, table: '__drizzle_migrations', migrations: inspection.migrations,
+    });
+    expect(retry.blocked).toBe('TARGET_NOT_EMPTY');
   });
 
   it.each(['file', 'internal symlink'])('rejects changed SQL via %s before execution or recording its old hash', async (replacement) => {
@@ -342,6 +403,12 @@ suite('replayMigrations', () => {
       code: '42P01', // undefined_table
     });
 
+    // Returning a migration failure also releases the session lock.
+    const retry = await replayMigrations({
+      connectionString: connectionString!, schema, table: '__drizzle_migrations', migrations: inspection.migrations,
+    });
+    expect(retry.blocked).toBe('TARGET_NOT_EMPTY');
+
     // Migration 0000 committed (per-migration transaction); 0001 rolled back,
     // so the post-failure chunk never ran.
     const neverExists = await client.query(
@@ -458,6 +525,168 @@ suite('replayMigrations', () => {
     );
     expect(exists.rows[0]?.exists).toBe(true);
     await client.query('drop table if exists public.plain_table cascade');
+  });
+
+  it('refuses overlapping replay of the same target before either run records a migration', async () => {
+    await client.query(`create table ${q('__drizzle_migrations')} (
+      id serial primary key, hash text not null, created_at bigint
+    )`);
+    await client.query(`create table ${q('effects')} (id int)`);
+
+    // Hold both migrations at a database-side gate. This reproduces the
+    // empty-table race without relying on sleep durations or query timing.
+    const gateNamespace = 1863202768;
+    const session = await client.query<{ pid: number }>('select pg_backend_pid() as pid');
+    const pid = session.rows[0]!.pid;
+    await client.query('select pg_advisory_lock($1, $2)', [gateNamespace, pid]);
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_first' }],
+      { '0000_first.sql': `select pg_advisory_xact_lock(${gateNamespace}, ${pid}); insert into ${q('effects')} values (1);` },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    const options = {
+      connectionString: connectionString!, schema, table: '__drizzle_migrations', migrations: inspection.migrations,
+    };
+    const waitingAtGate = async () => {
+      const result = await client.query<{ n: number }>(
+        `select count(*)::int as n from pg_locks
+         where locktype = 'advisory' and classid = $1 and objid = $2 and not granted`,
+        [gateNamespace, pid],
+      );
+      return result.rows[0]!.n;
+    };
+
+    const first = replayMigrations(options);
+    // Handle unexpected early rejection immediately; outcomes below still
+    // assert the original result after releasing the gate.
+    void first.catch(() => undefined);
+    let second: ReturnType<typeof replayMigrations> | undefined;
+    let secondFinished = false;
+    let outcomes: PromiseSettledResult<Awaited<typeof first>>[] = [];
+    try {
+      await vi.waitFor(async () => expect(await waitingAtGate()).toBe(1), { timeout: 5_000 });
+      second = replayMigrations(options);
+      void second.then(
+        () => { secondFinished = true; },
+        () => { secondFinished = true; },
+      );
+      await vi.waitFor(async () => {
+        expect(secondFinished || (await waitingAtGate()) === 2).toBe(true);
+      }, { timeout: 5_000 });
+    } finally {
+      await client.query('select pg_advisory_unlock($1, $2)', [gateNamespace, pid]);
+      outcomes = await Promise.allSettled(second ? [first, second] : [first]);
+    }
+
+    expect(outcomes[0]).toMatchObject({ status: 'fulfilled', value: { applied: 1 } });
+    expect(outcomes[1]).toMatchObject({
+      status: 'rejected', reason: { message: 'Another replay is already running against this migration table.' },
+    });
+    const effects = await client.query(`select count(*)::int as n from ${q('effects')}`);
+    expect(effects.rows[0]?.n).toBe(1);
+    const history = await client.query(`select count(*)::int as n from ${q('__drizzle_migrations')}`);
+    expect(history.rows[0]?.n).toBe(1);
+  });
+
+  it.each(['__drizzle_migrations', 'history_'.repeat(10)])('locks PostgreSQL identifier aliases before creating target %s', async (table) => {
+    // Hold the lock under the actual (possibly truncated) PostgreSQL name,
+    // then replay with the original input. No schema/table may be created.
+    const key = await client.query<{ key: number }>(
+      `select hashtext(format('%I.%I', $1::name, $2::name)) as key`, [schema, table],
+    );
+    await client.query("select pg_advisory_lock(hashtext('drizzle-doctor/replay'), $1)", [key.rows[0]!.key]);
+    try {
+      await expect(replayMigrations({ connectionString: connectionString!, schema, table, migrations: [] }))
+        .rejects.toThrow('Another replay is already running against this migration table.');
+      const tables = await client.query('select table_name from information_schema.tables where table_schema = $1', [schema]);
+      expect(tables.rows).toEqual([]);
+
+      // A different metadata table has an independent lock.
+      const other = await replayMigrations({ connectionString: connectionString!, schema, table: 'other_history', migrations: [] });
+      expect(other.applied).toBe(0);
+      expect(other.blocked).toBeUndefined();
+    } finally {
+      await client.query("select pg_advisory_unlock(hashtext('drizzle-doctor/replay'), $1)", [key.rows[0]!.key]);
+    }
+  });
+
+  it('releases the replay lock after an operational failure', async () => {
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_first' }],
+      { '0000_first.sql': 'select 1;' },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    const options = {
+      connectionString: connectionString!, schema, table: '__drizzle_migrations', migrations: inspection.migrations,
+    };
+    await expect(replayMigrations({
+      ...options,
+      migrations: [{ ...inspection.migrations[0]!, sqlPath: path.join(dir, 'missing.sql') }],
+    })).rejects.toThrow();
+    expect(await replayMigrations(options)).toMatchObject({ applied: 1 });
+  });
+
+  it.each([
+    ['ordinary URL', {}],
+    ['disabled server timeout', { statement_timeout: '0' }],
+    ['conflicting URL deadlines', {
+      statement_timeout: '0',
+      query_timeout: '1',
+      connect_timeout: '0',
+      connectionTimeoutMillis: '0',
+      options: '-c statement_timeout=0',
+    }],
+  ])('cancels timed-out statements and rolls back with %s', async (_label, parameters) => {
+    const replayUrl = new URL(connectionString!);
+    for (const [key, value] of Object.entries(parameters)) replayUrl.searchParams.set(key, value);
+    const { dir } = await migration(
+      [
+        { idx: 0, when: 1000, tag: '0000_slow' },
+        { idx: 1, when: 2000, tag: '0001_never' },
+      ],
+      {
+        '0000_slow.sql': `select pg_sleep(0.05);
+create table ${q('slow_table')}(id int);
+--> statement-breakpoint
+select pg_sleep(5);`,
+        '0001_never.sql': `create table ${q('never_table')}(id int);`,
+      },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    const result = await replayMigrations({
+      connectionString: replayUrl.toString(),
+      schema,
+      table: '__drizzle_migrations',
+      migrations: inspection.migrations,
+      timeoutMs: 250,
+    });
+
+    expect(result.applied).toBe(0);
+    expect(result.firstFailure?.tag).toBe('0000_slow');
+    expect(result.firstFailure?.statement).toBe(2);
+    // A client-side read timeout alone leaves pg_sleep running after replay
+    // returns. Check server activity rather than relying on a timing threshold.
+    const active = await client.query(`
+      select pid from pg_stat_activity
+      where application_name = 'drizzle-doctor-replay' and datname = current_database()
+        and state = 'active' and query = 'select pg_sleep(5);'
+    `);
+    expect(active.rows).toEqual([]);
+    const tables = await client.query(
+      `select table_name from information_schema.tables
+       where table_schema = $1 and table_name in ('slow_table', 'never_table')`,
+      [schema],
+    );
+    expect(tables.rows).toEqual([]);
+    const count = await client.query(`select count(*)::int as n from "${schema}"."__drizzle_migrations"`);
+    expect(count.rows[0]?.n).toBe(0);
+    // A timed-out replay must release its session lock, not just stop SQL.
+    await expect(replayMigrations({
+      connectionString: replayUrl.toString(),
+      schema,
+      table: '__drizzle_migrations',
+      migrations: [],
+    })).resolves.toMatchObject({ applied: 0, total: 0 });
   });
 
   it('refuses a target whose migration table already has rows', async () => {
