@@ -68,8 +68,11 @@ claim about untested intermediate majors. Node CI (#71) covers 20/22/24 and
 packed consumers on 22/24, retaining the Node 20 support floor. The current
 matrix is consolidated in `docs/COMPATIBILITY.md`.
 
-Next review #63's bounded packaging-test timeout, then #67's scale-test timeout;
-preserve all artifact assertions and the existing inspection performance guard.
+Validation timeout fixes (#63/#67) retain every artifact assertion and the
+30-second inspection performance guard; their bounded outer allowances account
+for package subprocesses and scale-fixture creation rather than hiding defects.
+Next review the compatible pg patch (#76), the bounded Vitest 5 deferral (#78),
+and the Node type patch (#100), retaining Node 20 and full database coverage.
 Keep #95 as the landing/backlog tracker. The public library API decision remains
 open before publication. No
 publication, release/tag, or milestone completion is authorized; #5 remains
@@ -413,6 +416,18 @@ Do not jump directly to broad adapter support or feature expansion. The active s
 6. M6+ — adapters only when justified by evidence
 
 See `docs/MILESTONES.md` for gates and exact completion criteria.
+
+Maintenance validation 2026-10-14: the P1.6 2,000-migration scale test timed
+out under Vitest's default 5-second limit, which includes fixture creation,
+before its intended 30-second inspection guard could run. The test now has
+an explicit 60-second outer timeout; the migration count, correctness
+assertions, and inspection-only performance guard are unchanged. Full local
+validation passed (typecheck, 114 tests; 11 PostgreSQL integration tests
+skipped without `TEST_DATABASE_URL`, build, and `npm pack --dry-run`). The
+scale test took 6 seconds in that passing full-suite run. PostgreSQL and
+Node 20/22 coverage remain required CI gates. Those credential-redaction
+and fail-safe PostgreSQL fixes have since been superseded or landed; see the
+current maintenance follow-up above. npm publication remains maintainer-gated.
 
 ### Replay runtime safety integration (2026-11-07)
 
