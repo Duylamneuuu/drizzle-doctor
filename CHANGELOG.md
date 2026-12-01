@@ -16,6 +16,58 @@ The project intends to follow Semantic Versioning once packages are published.
   directory before reading/hashing them; recheck SQL containment during replay,
   while preserving in-directory symlinks and symlinked migration roots; reject
   non-regular inputs without blocking on named pipes
+- escape percent, CR, and LF in GitHub Action mask-command data so a multiline
+  database URL cannot inject a second runner command
+
+- prevent migration tags in GitHub Action finding logs from injecting workflow
+  commands via newlines or legacy command syntax; preserve intentional error
+  annotations and protect the summary stdout fallback
+- render untrusted finding messages as literal text in GitHub Action summaries
+  to prevent migration tags/identifiers from injecting Markdown links, images,
+  HTML or misleading formatting; JSON findings and annotations are unchanged
+- isolate each composite Action invocation's temporary report so an invalid
+  mode or operational failure cannot reuse a previous run's passing summary
+  or `ok=true` output in the same job
+- keep unsupported GitHub Action mode values out of diagnostics so untrusted
+  inputs cannot inject workflow commands or expose accidentally supplied secrets
+- redact PostgreSQL userinfo and query secrets even when an invalid host or port
+  prevents URL parsing; keep connection validation in the database driver
+
+- redact short URL userinfo passwords when diagnostics normalize percent-encoded
+  username spelling, without replacing unrelated short text
+- redact standalone userinfo/query passwords when diagnostics independently
+  change the casing of percent escapes, while matching punctuation literally
+
+- redact query-string passwords in their original percent-encoded spelling,
+  including lowercase/mixed-case escapes and form-encoded spaces
+
+- sanitize CLI usage errors before Commander writes them, including credentials
+  in malformed options, unexpected arguments, and `DATABASE_URL`
+- redact short userinfo passwords, malformed/encoded credential components,
+  every repeated `password`/`pass` query value, and complete quoted/escaped
+  password fragments (also without a supplied URL); replace overlapping secrets
+  longest-first
+- Run PostgreSQL status inspection in a server-enforced read-only transaction,
+  rejecting database writes invoked through metadata views or policies.
+- Refuse status/replay inspection when row-level security would filter migration
+  history instead of treating hidden rows as absent or an empty replay target.
+  This fails closed without bypassing RLS policies.
+- Keep inspection and its transaction-local RLS guard on one backend behind
+  transaction-pooling proxies, then end inspection before replay setup.
+- `status` and `replay` now fail with an operational error when the configured
+  PostgreSQL migration table exists but the connection role cannot read it.
+  Replay refuses before setup or migration SQL, avoiding nontransactional
+  sequence side effects even when history insertion would later fail.
+
+### Security
+
+- update development-only Vitest to 4.1.12 and Vite to 8.2.4 to address
+  mock-registration code injection, mock redirect traversal, and development
+  server/editor endpoint advisories; retain the existing major versions and
+  Node 20 support, with no runtime dependency or migration behavior changes
+- update transitive development-only `source-map-js` to 1.2.2 to address
+  indexed source-map section offsets causing event-loop denial of service
+  (GHSA-68fv-2mgg-jv7q)
 
 ### Changed
 
