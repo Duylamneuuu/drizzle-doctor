@@ -31,6 +31,12 @@ Delivered by M1.2: `tests/upstream-semantics.test.ts` pins `drizzle-orm@0.45.2` 
 
 The unit suite replaces the old dry-run-only step: `tests/packaging.test.ts` builds the CLI, verifies the shebang and bin entry, asserts the tarball contains only intended files, and resolves the library export. A dedicated `package-smoke` CI job then installs the produced tarball into a temporary consumer directory and runs the installed `drizzle-doctor` binary against a real fixture (`--help`, `--version`, `repo --json`).
 
+All three subprocess tests have a bounded 30-second test timeout, including
+the `npm pack --dry-run` content check. The default five-second timeout can
+expire under concurrent CLI/build load even when the artifact is valid;
+artifact assertions remain unchanged and the packaging suite must not be
+excluded from validation.
+
 ## P0.5 Remove version duplication ✅ (completed in M1)
 
 The CLI reads `--version` from `package.json` at runtime via `createRequire` (no new dependency); `tests/cli.test.ts` asserts `--version` matches package metadata.
@@ -154,6 +160,12 @@ Delivered (2026-09-06): `tests/scale.test.ts` inspects a synthetic journal of
 generous linear-time bound (guarding against accidental quadratic behavior).
 Measurement: the 2000-migration fixture completes in ~1s locally; no algorithm
 change was needed.
+
+Analyzer follow-up (2026-10-14): `tests/analyze.test.ts` also covers a
+250,000-row database snapshot. The high-watermark is computed iteratively
+while indexing rows, avoiding JavaScript's function-argument limit without
+weakening duplicate-timestamp or skip-hazard findings. Empty-table and
+negative-timestamp cases pin the existing maximum/null semantics.
 
 Current histories are normally small, so do not prematurely optimize. Still, add one scale test with a large synthetic journal to catch accidental quadratic behavior or huge output growth.
 

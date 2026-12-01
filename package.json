@@ -51,7 +51,7 @@
   "homepage": "https://github.com/Duylamneuuu/drizzle-doctor#readme",
   "dependencies": {
     "commander": "^14.0.0",
-    "pg": "^8.16.3"
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.3",
@@ -59,6 +59,6 @@
     "drizzle-orm": "0.45.4",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }
