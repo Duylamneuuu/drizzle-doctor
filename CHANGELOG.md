@@ -11,6 +11,27 @@ The project intends to follow Semantic Versioning once packages are published.
 - isolate each composite Action invocation's temporary report so an invalid
   mode or operational failure cannot reuse a previous run's passing summary
   or `ok=true` output in the same job
+- Run PostgreSQL status inspection in a server-enforced read-only transaction,
+  rejecting database writes invoked through metadata views or policies.
+- Refuse status/replay inspection when row-level security would filter migration
+  history instead of treating hidden rows as absent or an empty replay target.
+  This fails closed without bypassing RLS policies.
+- Keep inspection and its transaction-local RLS guard on one backend behind
+  transaction-pooling proxies, then end inspection before replay setup.
+- `status` and `replay` now fail with an operational error when the configured
+  PostgreSQL migration table exists but the connection role cannot read it.
+  Replay refuses before setup or migration SQL, avoiding nontransactional
+  sequence side effects even when history insertion would later fail.
+
+### Security
+
+- update development-only Vitest to 4.1.12 and Vite to 8.2.4 to address
+  mock-registration code injection, mock redirect traversal, and development
+  server/editor endpoint advisories; retain the existing major versions and
+  Node 20 support, with no runtime dependency or migration behavior changes
+- update transitive development-only `source-map-js` to 1.2.2 to address
+  indexed source-map section offsets causing event-loop denial of service
+  (GHSA-68fv-2mgg-jv7q)
 
 ### Changed
 

@@ -4,6 +4,21 @@ This document is the canonical entry point for coding agents working on `drizzle
 
 Last reviewed: 2026-10-09.
 
+## Maintenance follow-up — 2026-12-01 (PR #93 merged)
+
+Merged PR #93 combines the development-tool advisory fixes with the
+`source-map-js@1.2.2` lockfile patch from #56. Vitest stays on major 4 and
+Vite on major 8; runtime dependencies, Node support, findings, and migration
+semantics are unchanged. On this branch, both `npm audit` and
+`npm audit --omit=dev` report zero vulnerabilities. Local typecheck, build,
+package dry-run, and all 125 tests (including an isolated disposable
+PostgreSQL 16 database, no skips) passed.
+
+#56 is closed as superseded. Issue #95 tracks the broader unlanded safety/security queue;
+prioritize maintainer review/integration over another overlapping patch.
+No npm publication, release, or milestone completion is authorized by this
+maintenance update; #5 remains maintainer-gated.
+
 ## 1. Mission
 
 `drizzle-doctor` is an open-source developer tool that diagnoses Drizzle migration integrity before deployment.
@@ -491,3 +506,29 @@ Do not optimize for:
 - marketing claims before validation
 
 Optimize for reproducible evidence that the tool catches migration-history problems correctly.
+
+## Maintenance — 2026-11-03: PostgreSQL safety integration
+
+- Main and the individual safety PRs were green, but combining #65 (catalog
+  discovery), #80 (read-only status), and #85 (fail-closed RLS inspection)
+  exposed three failing transaction-lifecycle tests coupled to the old query.
+- Consolidated those fixes and their regression tests on the maintenance
+  branch. Both adapters now require catalog discovery in lifecycle assertions;
+  no safety assertions were removed.
+- Independent review found replay still mistook privilege-hidden history for
+  an empty target. Two new regressions reproduced sequence advancement before
+  history insertion failed, with both empty and populated inaccessible tables.
+  Replay now uses catalog discovery too and rejects before setup/migration SQL.
+- Local verification on Node 22 with a newly initialized disposable PostgreSQL
+  16 cluster: typecheck, all **144 tests** (none skipped), build, package dry-run,
+  and diff checks passed. The baseline passed all **125 tests** with PostgreSQL.
+- The consolidated PR is intended to replace #65/#80/#85 after review and
+  successful CI; keep the originals open until it lands. This does not resolve
+  the remaining credential/Action/dependency safety backlog in issue #95.
+- Highest-priority follow-up: land the reviewed PostgreSQL safety integration,
+  then review the overlapping credential-redaction fixes. Do not start broad
+  M5 features while those existing safety patches await landing.
+- Registry check confirmed the current stable Drizzle release is still
+  `0.45.4`; its published PostgreSQL migrator retains the modeled timestamp/hash
+  behavior. No migration-comparison semantics changed. npm publication, release
+  tags, Node support changes, and production writes remain gated.
