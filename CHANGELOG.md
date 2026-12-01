@@ -8,6 +8,14 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Fixed
 
+- reject migration SQL changed between repository inspection and replay before
+  executing that migration or recording its stale hash; retain already committed
+  earlier migrations on the disposable target
+
+- reject journal and SQL symlink targets outside the configured migrations
+  directory before reading/hashing them; recheck SQL containment during replay,
+  while preserving in-directory symlinks and symlinked migration roots; reject
+  non-regular inputs without blocking on named pipes
 - escape percent, CR, and LF in GitHub Action mask-command data so a multiline
   database URL cannot inject a second runner command
 
