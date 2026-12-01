@@ -68,8 +68,11 @@ claim about untested intermediate majors. Node CI (#71) covers 20/22/24 and
 packed consumers on 22/24, retaining the Node 20 support floor. The current
 matrix is consolidated in `docs/COMPATIBILITY.md`.
 
-Next review #63's bounded packaging-test timeout, then #67's scale-test timeout;
-preserve all artifact assertions and the existing inspection performance guard.
+Validation timeout fixes (#63/#67) retain every artifact assertion and the
+30-second inspection performance guard; their bounded outer allowances account
+for package subprocesses and scale-fixture creation rather than hiding defects.
+Next review the compatible pg patch (#76), the bounded Vitest 5 deferral (#78),
+and the Node type patch (#100), retaining Node 20 and full database coverage.
 Keep #95 as the landing/backlog tracker. The public library API decision remains
 open before publication. No
 publication, release/tag, or milestone completion is authorized; #5 remains
