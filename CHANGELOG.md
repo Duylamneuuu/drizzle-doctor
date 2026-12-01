@@ -12,6 +12,18 @@ The project intends to follow Semantic Versioning once packages are published.
   trimming BOM/nonbreaking-space prefixes into false successes. Empty chunks
   also retain their upstream positions in failure statement indexes.
 
+- Replay now bounds statements on PostgreSQL as well as the client, cancelling
+  long-running statements rather than leaving them executing after a timeout
+  is reported. The failing migration rolls back, later migrations are not
+  attempted, and the replay session lock is released on connection close.
+  Connection URL parameters and startup options cannot disable the replay
+  statement timeout or override its per-query read timeout.
+
+- refuse overlapping clean replay against the same migration table before
+  inspection or DDL, preventing two runs from both accepting an empty target
+  and applying non-idempotent SQL twice. The per-target session advisory lock
+  is released on success or failure; contention is an operational error
+  (exit `2`). Read-only `repo` and `status` behavior is unchanged.
 - reject migration SQL changed between repository inspection and replay before
   executing that migration or recording its stale hash; retain already committed
   earlier migrations on the disposable target
