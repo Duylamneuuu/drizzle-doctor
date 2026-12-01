@@ -195,7 +195,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the high-level roadmap.
 ## Known limitations
 
 - Compatibility is verified for journal-based PostgreSQL migrations from
-  `drizzle-orm@0.45.2` through `0.45.4` / `drizzle-kit@0.31.10`; the moving Drizzle v1
+  `drizzle-orm@0.45.2` through `0.45.4` / `drizzle-kit@0.31.10`–`0.31.11`; the moving Drizzle v1
   release-candidate folder/table format is not supported yet.
 - PostgreSQL inspection requires complete migration history: `status` and
   `replay` fail with an operational error (exit `2`) if row-level security

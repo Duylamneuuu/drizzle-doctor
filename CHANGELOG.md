@@ -110,6 +110,10 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Changed
 
+- extend stable Drizzle Kit generated-journal compatibility evidence to
+  0.31.11 with a frozen PostgreSQL fixture, pinned ORM reader equivalence
+  assertions, and an explicit tested-version matrix; no runtime changes
+
 - Escape terminal control characters and embedded line breaks in human-readable
   reports to prevent untrusted migration metadata from executing terminal
   escapes or forging result lines. JSON data and exit codes are unchanged.
