@@ -51,12 +51,17 @@ journal order rather than falsely attributing a database timestamp mismatch to
 one arbitrary entry. Unique-match details, timestamp-first identity, summary
 counts, finding codes, and error severities are unchanged.
 
-Highest-priority remaining test gap: review/land #82's restricted-role replay
-regressions, including sequence-state proof that rejected histories execute no
-SQL; the production guard already landed in #96. Then review #86's differential
-transaction-control coverage. Keep #95 as the landing/backlog tracker. The public
-library API decision remains open before publication. No publication, release/tag,
-or milestone completion is authorized; #5 remains maintainer-gated.
+Replay regression coverage (#82/#86) proves unreadable histories execute no
+migration SQL, using sequence state that survives rollback, and compares explicit
+transaction-control failures against the real stable Drizzle migrator. Neither
+runner can undo SQL explicitly committed by a migration: reset the entire
+disposable target before retrying. Restricted-role tests use unique role names.
+
+Next review #61's upstream SQL hash-encoding variants, then #57's generated-history
+fixtures, before widening compatibility claims. Keep #95 as the landing/backlog
+tracker. The public library API decision remains open before publication. No
+publication, release/tag, or milestone completion is authorized; #5 remains
+maintainer-gated.
 
 ## 1. Mission
 
