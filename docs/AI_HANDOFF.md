@@ -28,9 +28,17 @@ unsupported for its session lock. Status inspection remains transaction-pool
 compatible. Unit regressions retain lifecycle ordering and verify every replay
 query carries its deadline, including rollback.
 
-Highest-priority remaining correctness work: review/land #59 (null database
-migration timestamps) and #81 (fractional/unsafe local journal timestamps).
-Issue #95 tracks the remaining landing backlog. No publication,
+Timestamp hardening: #59 landed null database timestamp rejection without
+changing rows; #81 rejects fractional/unsafe parsed local journal timestamps
+before database access. Zero and safe-integer boundaries remain supported.
+Current stable `drizzle-orm@0.45.4` was rechecked on 2026-12-01.
+
+Text report hardening (#79) escapes C0/C1 controls and Unicode line separators
+inside data before joining formatter-owned lines; JSON values are unchanged.
+
+Highest-priority remaining correctness work: review/land #87 (preserve raw SQL
+breakpoint chunks during replay), then reassess the remaining backlog in #95.
+The public library API decision remains open before publication. No publication,
 release/tag, or milestone completion is authorized; #5 remains maintainer-gated.
 
 ## 1. Mission
