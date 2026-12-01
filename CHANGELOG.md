@@ -8,6 +8,11 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Fixed
 
+- Reject fractional and unsafe journal timestamps with `JOURNAL_ENTRY_INVALID`
+  before database inspection or replay, instead of reporting a healthy
+  repository that PostgreSQL cannot store or the analyzer cannot compare
+  reliably. Nonnegative safe integer timestamps remain accepted.
+
 - reject PostgreSQL migration rows with a null `created_at` instead of
   coercing them to timestamp zero; `status` exits 2 when the migration
   high-watermark cannot be reliably determined
