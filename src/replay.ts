@@ -137,14 +137,14 @@ export async function replayMigrations(options: ReplayOptions): Promise<ReplayRe
       );
       const tableExists = Boolean(existing.rows[0]?.exists);
       if (tableExists) {
-        const count = await client.query<{ n: string }>(
+        const count = await query<{ n: string }>(
           `select count(*)::text as n from ${schemaIdent}.${tableIdent}`,
         );
         rowCount = Number(count.rows[0]?.n ?? 0);
       }
-      await client.query('commit');
+      await query('commit');
     } catch (error) {
-      await client.query('rollback').catch(() => undefined);
+      await query('rollback').catch(() => undefined);
       throw error;
     }
     if (rowCount > 0) {

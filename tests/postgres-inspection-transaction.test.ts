@@ -5,6 +5,7 @@ import { replayMigrations } from '../src/replay.js';
 
 const client = vi.hoisted(() => ({
   connect: vi.fn(),
+  queryConfig: vi.fn(),
   query: vi.fn<(sql: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>>(),
   end: vi.fn(),
 }));
@@ -12,8 +13,10 @@ const client = vi.hoisted(() => ({
 vi.mock('pg', () => ({
   Client: class {
     connect = client.connect;
-    query = (sql: string | { text: string; values?: unknown[] }, values?: unknown[]) =>
-      typeof sql === 'string' ? client.query(sql, values) : client.query(sql.text, sql.values);
+    query = (sql: string | { text: string; values?: unknown[] }, values?: unknown[]) => {
+      client.queryConfig(sql);
+      return typeof sql === 'string' ? client.query(sql, values) : client.query(sql.text, sql.values);
+    };
     end = client.end;
   },
 }));
@@ -22,6 +25,11 @@ const options = { connectionString: 'postgresql://localhost/disposable', schema:
 const inspect = () => readPostgresMigrationState(options);
 const replay = () => replayMigrations({ ...options, migrations: [] });
 const statements = () => client.query.mock.calls.map(([sql]) => sql);
+const expectReplayTimeouts = () => {
+  for (const [config] of client.queryConfig.mock.calls) {
+    expect(config).toMatchObject({ query_timeout: 30_000 });
+  }
+};
 const replayPrelude = [
   "select pg_catalog.set_config('statement_timeout', $1, false)",
   expect.stringContaining('pg_catalog.pg_try_advisory_lock'),
@@ -77,6 +85,7 @@ describe('transaction-local migration history inspection', () => {
 
   it('checks replay cleanliness in the guarded transaction before refusing a populated target', async () => {
     expect(await replay()).toMatchObject({ blocked: 'TARGET_NOT_EMPTY', applied: 0, blockedRowCount: 1 });
+    expectReplayTimeouts();
     expect(statements()).toEqual([
       ...replayPrelude,
       'begin read only', 'set local row_security = off',
@@ -89,6 +98,7 @@ describe('transaction-local migration history inspection', () => {
     tableExists = exists;
     rowCount = 0;
     expect(await replay()).toMatchObject({ applied: 0 });
+    expectReplayTimeouts();
     const sql = statements();
     expect(sql.slice(0, 5)).toEqual([
       ...replayPrelude,
@@ -105,6 +115,7 @@ describe('transaction-local migration history inspection', () => {
     it('rolls back a failed inspection and does not continue to setup', async () => {
       failAt = /^select (id|count)/;
       await expect(run()).rejects.toBe(failure);
+      if (_name === 'replay') expectReplayTimeouts();
       const start = _name === 'replay' ? replayPrelude.length : 0;
       expect(statements().slice(start, start + 2)).toEqual(['begin read only', 'set local row_security = off']);
       expect(statements().at(-1)).toBe('rollback');
@@ -116,6 +127,7 @@ describe('transaction-local migration history inspection', () => {
     it('fails closed when ending the inspection transaction fails', async () => {
       failAt = /^commit$/;
       await expect(run()).rejects.toBe(failure);
+      if (_name === 'replay') expectReplayTimeouts();
       expect(statements().slice(-2)).toEqual(['commit', 'rollback']);
       expect(statements().some((sql) => sql.startsWith('create'))).toBe(false);
       expect(client.end).toHaveBeenCalledOnce();
