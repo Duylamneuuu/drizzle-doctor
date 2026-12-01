@@ -6,7 +6,40 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ## [Unreleased]
 
+### Tests
+
+- Run PostgreSQL integration coverage on versions 16 and 18 in independent
+  CI jobs, and document the exact Node, Drizzle ORM, PostgreSQL, and packed-CLI
+  validation matrix. No runtime behavior or broader version-range claim changes.
+
+### Documentation
+
+- Clarify that explicit transaction-control SQL can defeat rollback in both
+  replay and upstream Drizzle, leaving changes without a migration-history
+  row. Add PostgreSQL integration coverage against both runners; reset the
+  disposable target before retrying a failed replay.
+
 ### Fixed
+
+- report all local candidates for database timestamp mismatches when multiple
+  migrations share identical SQL hashes, instead of attributing the row to the
+  last journal entry; unique-match details, error severity, and migration state
+  classification are unchanged
+- compute the database migration high-watermark without spreading every row
+  into a function call, preventing an analyzer crash on very large histories
+  while preserving duplicate-timestamp errors and skipped-migration detection
+- Preserve raw SQL breakpoint chunks during replay, matching Drizzle instead of
+  trimming BOM/nonbreaking-space prefixes into false successes. Empty chunks
+  also retain their upstream positions in failure statement indexes.
+
+- Reject fractional and unsafe journal timestamps with `JOURNAL_ENTRY_INVALID`
+  before database inspection or replay, instead of reporting a healthy
+  repository that PostgreSQL cannot store or the analyzer cannot compare
+  reliably. Nonnegative safe integer timestamps remain accepted.
+
+- reject PostgreSQL migration rows with a null `created_at` instead of
+  coercing them to timestamp zero; `status` exits 2 when the migration
+  high-watermark cannot be reliably determined
 
 - Replay now bounds statements on PostgreSQL as well as the client, cancelling
   long-running statements rather than leaving them executing after a timeout
@@ -82,6 +115,16 @@ The project intends to follow Semantic Versioning once packages are published.
   (GHSA-68fv-2mgg-jv7q)
 
 ### Changed
+
+- add Node 24 LTS to CI typecheck/test/build and packed-package consumer
+  validation while retaining Node 20 and 22 coverage
+- extend stable Drizzle Kit generated-journal compatibility evidence to
+  0.31.11 with a frozen PostgreSQL fixture, pinned ORM reader equivalence
+  assertions, and an explicit tested-version matrix; no runtime changes
+
+- Escape terminal control characters and embedded line breaks in human-readable
+  reports to prevent untrusted migration metadata from executing terminal
+  escapes or forging result lines. JSON data and exit codes are unchanged.
 
 - bump the pinned `drizzle-orm` devDependency from 0.45.2 to 0.45.4 after diffing
   the published packages (new Netlify DB driver and a `postgres-js`

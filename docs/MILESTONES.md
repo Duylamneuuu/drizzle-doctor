@@ -144,7 +144,7 @@ Make the CLI installable and predictable for early external users without preten
 
 #### M2.1 Reproducible dependency install ✅
 
-- `package-lock.json` is committed and both CI jobs install with `npm ci` (Node 20/22 matrix)
+- `package-lock.json` is committed and CI jobs install with `npm ci` (Node 20/22/24 matrix)
 - README development quick start documents the reproducible install path
 
 #### M2.2 Package surface verification ✅
@@ -409,6 +409,13 @@ Turn implicit assumptions into explicit compatibility and policy surfaces.
 
 #### M5.1 Drizzle compatibility matrix
 
+Initial stable-line evidence is recorded in `docs/COMPATIBILITY.md` under
+"Compatibility evidence matrix (M5.1)". A frozen Kit 0.31.11-generated
+PostgreSQL history now runs through the pinned ORM reader and repository
+inspection in CI; Node and database claims remain bounded to the explicitly
+listed CI matrix below. This does not unblock demand-gated policy
+work or claim v1 compatibility.
+
 Track tested combinations of:
 
 - Drizzle ORM versions/ranges
@@ -417,6 +424,11 @@ Track tested combinations of:
 - PostgreSQL versions used in CI/validation
 
 Do not claim support solely because compilation succeeds.
+
+CI covers PostgreSQL 16 and 18 independently on Node.js 22, alongside the
+Node.js 20/22/24 non-database matrix and packed-package consumers on Node 22/24.
+See `docs/COMPATIBILITY.md` for the exact test evidence and exclusions; untested
+intermediate versions are not claimed.
 
 #### M5.2 Stable finding schema
 

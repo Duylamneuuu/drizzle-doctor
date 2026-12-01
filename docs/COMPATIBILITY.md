@@ -16,6 +16,43 @@ tool models Drizzle migration semantics that can change upstream.
   - PostgreSQL migrator, high-watermark logic and migration table DDL:
     https://github.com/drizzle-team/drizzle-orm/blob/main/drizzle-orm/src/pg-core/dialect.ts
 
+## Compatibility validation matrix
+
+The CI workflow (`.github/workflows/ci.yml`) exercises these combinations.
+Successful checks on the relevant commit are the evidence; this is not a
+claim that every version between the listed versions has been tested.
+
+| Surface | Versions | Evidence |
+| --- | --- | --- |
+| Node.js | 20, 22, 24 | Typecheck, full non-database test suite, build |
+| Drizzle ORM | 0.45.4 (current pin); 0.45.2 (historical baseline) | `tests/upstream-semantics.test.ts`; source review recorded below |
+| PostgreSQL | 16, 18, each on Node.js 22 | `tests/postgres.integration.test.ts` and `tests/replay.integration.test.ts` in separate CI service containers |
+| Packed CLI | Node.js 22, 24 | Tarball installation and CLI smoke test in a fresh consumer project |
+
+The PostgreSQL jobs run the full test suite with `TEST_DATABASE_URL`, covering
+read-only migration-state inspection and opt-in disposable replay (including
+failure/rollback paths). Each server major has an independent job, so a
+failure does not cancel validation of the other major. PostgreSQL 17 and
+other server majors are not covered by this matrix. Drizzle v1 prereleases
+remain outside the modeled migration format; see the upstream watch below.
+
+The official PostgreSQL image changed its default data-directory layout in
+18. These disposable CI service containers use image-managed storage, not a
+host-mounted data directory, so no cross-version volume reuse is involved.
+See the [official image documentation](https://hub.docker.com/_/postgres).
+
+Identical SQL at distinct journal timestamps produces identical hashes in the
+stable reader; tags/timestamps are not part of the hash. Re-verified against the
+current npm stable `drizzle-orm@0.45.4` on 2026-10-14 and pinned by
+`tests/upstream-semantics.test.ts`. Hash-only timestamp mismatch diagnostics must
+therefore list all local candidates rather than infer a unique migration identity.
+
+Node 24 is an [LTS release](https://nodejs.org/en/about/previous-releases).
+Its CI coverage supplements, rather than replaces, the supported Node 20
+and 22 checks. The package's Node `>=20` requirement is unchanged. Passing
+unit tests on a Node version does not establish PostgreSQL integration
+coverage on that runtime or compatibility with other Drizzle versions.
+
 ## Verified semantics
 
 ### Journal layout (`readMigrationFiles`)
@@ -29,6 +66,16 @@ tool models Drizzle migration semantics that can change upstream.
 - Extra journal fields (`version`, `dialect`, ...) are ignored by Drizzle.
   `drizzle-doctor` follows suit.
 
+`drizzle-doctor` requires `when` to be a nonnegative JavaScript safe integer.
+This is deliberate fail-fast validation: Drizzle passes `entry.when` through
+as `folderMillis` and inserts it into a PostgreSQL `bigint` column. Fractions
+cannot be stored there, and integers outside JavaScript's safe range cannot
+be compared reliably by this tool (the PostgreSQL reader enforces the same
+safe-integer boundary). Invalid values emit `JOURNAL_ENTRY_INVALID` before
+`status` connects or `replay` executes SQL. Rechecked against the current
+npm stable `drizzle-orm@0.45.4` on 2026-12-01, in `migrator.js` and
+`pg-core/dialect.js`; upstream itself does not validate this field.
+
 ### Hashing
 
 - The SQL file is read as text (`readFileSync(...).toString()`) and hashed as
@@ -36,6 +83,14 @@ tool models Drizzle migration semantics that can change upstream.
   statement-breakpoint markers and trailing newline.
 - `drizzle-doctor` reproduces this exactly (`src/repository.ts`); the
   equivalence is asserted in `tests/upstream-semantics.test.ts`.
+- Hash-variant research (2026-10-14) in
+  `tests/upstream-hash-variants.test.ts` compares the pinned upstream reader
+  with LF/CRLF, optional final newlines, UTF-8 BOMs, non-ASCII text, empty
+  files, and malformed UTF-8. Line endings, BOMs, and final newlines are not
+  normalized: changing them changes the hash. Invalid UTF-8 bytes are decoded
+  to replacement characters before hashing, matching upstream; this is a hash
+  of decoded text, not a raw-byte hash for malformed input. These tests read
+  files only and do not establish whether the SQL can execute successfully.
 
 ### Statement breakpoints
 
@@ -58,6 +113,14 @@ tool models Drizzle migration semantics that can change upstream.
   ```
 
 - Rows are written as `(hash, created_at)` with `created_at = folderMillis`.
+- The column is nullable in the upstream DDL, but `NULL` is not a valid
+  migration timestamp. PostgreSQL sorts nulls first for upstream's
+  `order by created_at desc limit 1`, and Drizzle coerces that selected value
+  with `Number(...)`. `status` deliberately refuses null timestamps instead
+  of normalizing them to zero or claiming a reliable high-watermark. Like
+  timestamps outside JavaScript's safe-integer range, this is a command
+  failure (exit 2), not a migration finding. PostgreSQL integration tests
+  cover null rejection, safe-integer rejection, and valid zero timestamps.
 
 ### High-watermark apply decision
 
@@ -110,7 +173,13 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
   `PgDialect.migrate` (`CREATE SCHEMA IF NOT EXISTS`, `CREATE TABLE IF NOT
   EXISTS ... (id serial primary key, hash text not null, created_at bigint)`)
 - splits each migration's SQL on the literal `--> statement-breakpoint`
-  separator, exactly like `readMigrationFiles`
+  separator, exactly like `readMigrationFiles`, preserving every raw chunk
+  (including leading/trailing whitespace and empty chunks). Do not trim:
+  JavaScript removes BOM/nonbreaking-space characters that PostgreSQL rejects,
+  which can turn an upstream failure into a false replay success. Re-verified
+  2026-10-15 against the npm-published `drizzle-orm@0.45.4` sources
+  (`migrator.js`, `pg-core/dialect.js`) and differential PostgreSQL tests using
+  the real migrator in `tests/replay.integration.test.ts`.
 - executes chunks verbatim with the session's default `search_path` — the
   migrator does not set `search_path`, so unqualified objects land wherever
   the session points (typically `public`); replay does the same
@@ -121,12 +190,11 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
 ### Deliberate deviations (diagnostic, safe because the target is disposable)
 
 1. **Per-migration transactions.** The upstream migrator wraps the whole batch
-   in one transaction and rolls everything back on failure. replay instead
+   in one transaction and attempts to roll it back on failure. replay instead
    commits each migration individually so the first failing migration is
    precisely identified and the disposable database retains applied state up
    to the failure. Per-statement results are identical for ordinary DDL/DML
-   histories; exotic session/temp-state dependencies across migrations are
-   the only place behavior could differ.
+   histories; session/temp-state and transaction-dependent SQL can differ.
 2. **Strict-clean target.** replay refuses to start when the migration table
    already contains rows. A clean replay from zero is only meaningful on a
    fresh table; skipping already-applied migrations could silently validate a
@@ -155,6 +223,25 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
    override these limits, and connection/SSL parsing is left to pg unchanged.
    This is a per-statement safeguard, not an upstream migration semantic or
    total replay deadline; trusted SQL can override session settings.
+
+### Transaction-control SQL is not contained
+
+Both replay and the stable upstream migrator forward SQL chunks verbatim;
+neither parses or forbids transaction-control commands in migration SQL.
+An explicit `COMMIT` can end the runner's transaction before a later chunk
+fails. Its rollback attempt cannot undo those committed changes, and the
+migration can leave objects behind without a migration-history row. An empty
+history table is therefore not proof of an untouched database, even after a
+failed replay. Reset the entire disposable target before retrying.
+
+Verified against the installed npm-published `drizzle-orm@0.45.4` source
+(`pg-core/dialect.js`, `PgDialect.migrate`, and
+`node-postgres/session.js`, `NodePgSession.transaction`): the migrator sends
+each chunk via `tx.execute(sql.raw(stmt))`, and the session attempts `rollback`
+on failure. `tests/replay.integration.test.ts` executes the explicit-commit
+failure case against both replay and the real upstream migrator. This is a
+documented execution limitation, not a reason to rewrite user SQL or broaden
+the replay target beyond an explicitly disposable database.
 
 ### File integrity during replay
 
@@ -310,9 +397,46 @@ The registry still separates `rc` (`1.0.0-rc.4`) and `rc5`
 (`1.0.0-rc.5-5935859`) from stable. A bounded reinspection of RC5's reader and
 selection helper reconfirms the legacy-journal rejection and migration-name
 selection described above; it is not full v1 compatibility proof. Kit 0.31.11
-generated-history tests remain pending in PR #57; no tested-support range is
-expanded by this source review. See the [weekly review](reviews/2026-10-16.md)
+generated-history tests were pending in PR #57 at the October review; they
+have since landed, as recorded in the generated-history evidence below. No
+tested-support range is expanded by this source review alone. See the [weekly review](reviews/2026-10-16.md)
 for scope, sources, and release blockers.
+
+## Generated-history evidence (2026-10-13)
+
+The latest stable Kit version at this review was `0.31.11`; ORM remained
+`0.45.4`. Compared the npm-published `drizzle-kit@0.31.10` and `0.31.11`
+tarballs: `api.mjs` is byte-identical. The only `bin.cjs` changes are the
+version string and a `check` warning when journal timestamps do not strictly
+increase. Generation/journal serialization is unchanged. This warning
+reinforces, rather than replaces, `JOURNAL_TIMESTAMP_ORDER` and
+`WOULD_BE_SKIPPED_BY_DRIZZLE`; no finding severity or migrator model changed.
+Published sources: https://www.npmjs.com/package/drizzle-kit/v/0.31.11 and
+https://www.npmjs.com/package/drizzle-kit/v/0.31.10 (`bin.cjs`, `api.mjs`).
+
+A purpose-built two-step PostgreSQL schema was generated using Kit 0.31.11
+and ORM 0.45.4 without database access. It exercises an enum, two tables, a
+foreign key, an index, statement breakpoints, and a later column addition.
+The exact SQL/journal bytes and reproduction steps live in
+`tests/fixtures/drizzle-kit-0.31.11/`. `tests/upstream-semantics.test.ts`
+asserts a clean repository audit and compares every hash, timestamp, and
+breakpoint flag against the pinned ORM's `readMigrationFiles`.
+
+### Compatibility evidence matrix (M5.1)
+
+| Scope | Versions | Evidence / boundary |
+| --- | --- | --- |
+| ORM journal reader and PostgreSQL watermark model | 0.45.2–0.45.4 | Published-source review above; equivalence tests pin 0.45.4. |
+| Kit PostgreSQL generated journal | 0.31.10–0.31.11 | 0.31.10 review above; 0.31.11 frozen generated fixture and unchanged generator source. Not a claim about every Kit feature/dialect. |
+| Drizzle v1 release candidates | Unsupported | Separate folder/name-based semantics; not validated by the stable journal fixtures. |
+
+Current Node/PostgreSQL combinations are listed in the compatibility validation
+matrix above. The Kit fixture is reader/hash evidence, not additional database
+execution coverage; it was generated on Node 22.23.3.
+
+Kit is not added as a dependency or downloaded during tests. This review does
+not expand backend support, enable policy suppression, or complete the
+usage-gated portions of M5.
 
 ## Replay connection affinity
 

@@ -97,6 +97,15 @@ races during a run. Replay detects SQL content changes before executing each
 migration, but still requires a trusted migration history and an isolated
 disposable database.
 
+### Terminal control injection
+
+Migration tags, filenames, schema/table identifiers, and database errors are
+untrusted display text. Text reports escape C0/C1 control characters and Unicode
+line separators so they cannot execute terminal commands or forge report lines.
+Formatter-owned newlines remain intact. JSON reports retain the original data
+values (with JSON encoding); consumers must apply their own display-context
+escaping rather than printing decoded values directly to a terminal.
+
 ### SQL identifier injection
 
 Custom migration schema/table names are identifier-quoted before query construction. Values used for metadata lookups are parameterized.
@@ -145,6 +154,11 @@ of these:
 - clear destructive warning/CLI semantics: the command is visibly distinct
   from `repo`/`status`, and the target must have an empty Drizzle migration
   table or the run is refused
+- replay discovers existing metadata through PostgreSQL catalogs, including
+  tables hidden from `information_schema` by missing privileges. If the table
+  cannot be read, replay fails before setup DDL or migration SQL; an unreadable
+  history is never treated as a fresh target. Rollback alone is not a safety
+  guard because migration SQL may have nontransactional effects (e.g. sequences)
 - credentials are not logged: connection failures and migration errors are
   sanitized before they reach stderr or the JSON report (invariant D11)
 - overlapping replay invocations coordinate through a session advisory lock

@@ -51,6 +51,24 @@ afterEach(async () => {
 });
 
 describe('cli exit behavior', () => {
+  it('renders malicious journal tags literally in text while retaining their JSON values', async () => {
+    const tag = '0000_\u001b[2J\r\nResult: PASS\u009b2J';
+    const dir = await repoFixture([{ idx: 0, when: 1000, tag, breakpoints: true }], {});
+    const text = await run(['repo', '-m', dir]);
+    expect(text.code).toBe(1);
+    expect(text.stdout).toContain('0000_\\u001b[2J\\r\\nResult: PASS\\u009b2J');
+    expect(text.stdout).not.toMatch(/[\u001b\r\u009b]/);
+    expect(text.stdout).not.toContain('\nResult: PASS');
+    expect(text.stdout).toMatch(/\nResult: FAIL\n$/);
+
+    const json = await run(['repo', '-m', dir, '--json']);
+    expect(json.code).toBe(1);
+    const report = JSON.parse(json.stdout);
+    expect(report.ok).toBe(false);
+    expect(report.findings[0].code).toBe('MIGRATION_SQL_MISSING');
+    expect(report.findings[0].message).toContain(tag);
+  });
+
   it.each(['repo', 'status', 'replay'])('%s rejects SQL symlink escapes before database access', async (command) => {
     const migrationsDir = await repoFixture(
       [{ idx: 0, when: 1000, tag: '0000_link', breakpoints: true }],
@@ -97,6 +115,31 @@ describe('cli exit behavior', () => {
     expect(code).toBe(0);
     expect(stdout).toContain('Result: PASS');
   });
+
+  it.each(['repo', 'status', 'replay'])(
+    '%s rejects fractional timestamps before database setup or execution',
+    async (command) => {
+      const dir = await repoFixture(
+        [{ idx: 0, when: 1.5, tag: '0000_fractional', breakpoints: true }],
+        { '0000_fractional.sql': 'select 1;' },
+      );
+      // No database URL or replay confirmation is supplied: repository
+      // validation must stop the command before it reaches either guard.
+      const { code, stdout, stderr } = await run(
+        [command, '--migrations', dir, '--json'],
+        { ...process.env, DATABASE_URL: '' },
+      );
+
+      expect(code).toBe(1);
+      expect(stderr).toBe('');
+      const report = JSON.parse(stdout);
+      expect(report.ok).toBe(false);
+      expect(report.command).toBe(command);
+      expect(report.findings).toContainEqual(expect.objectContaining({
+        code: 'JOURNAL_ENTRY_INVALID', severity: 'error',
+      }));
+    },
+  );
 
   it('repository with a missing journal exits 1 with the finding', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'drizzle-doctor-'));

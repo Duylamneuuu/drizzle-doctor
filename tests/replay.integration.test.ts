@@ -8,10 +8,13 @@
 // other objects land wherever the SQL points them. Fixtures therefore use
 // schema-qualified object names (as drizzle-kit generates for custom
 // schemas) so assertions are deterministic.
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Client } from 'pg';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -118,6 +121,59 @@ suite('replayMigrations', () => {
     );
     expect(target.rows[0]?.target).toBeNull();
 
+  });
+
+  it.each([
+    ['BOM-prefixed SQL', '\uFEFFselect 1;', 1],
+    ['nonbreaking-space-prefixed SQL', '\u00A0select 1;', 1],
+    ['BOM-only SQL', '\uFEFF', 1],
+    ['BOM after an empty chunk', '--> statement-breakpoint\n\uFEFFselect 1;', 2],
+  ] as const)('matches upstream rejection of %s without trimming chunks', async (_label, sql, statement) => {
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_raw' }],
+      { '0000_raw.sql': sql },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    expect(inspection.findings).toEqual([]);
+
+    // Exercise the real pinned migrator, not a hand-written approximation.
+    await expect(migrate(drizzle(client), {
+      migrationsFolder: dir,
+      migrationsSchema: schema,
+    })).rejects.toMatchObject({ cause: { code: '42601' } });
+    await resetTarget(client);
+
+    const result = await replayMigrations({
+      connectionString: connectionString!,
+      schema,
+      table: '__drizzle_migrations',
+      migrations: inspection.migrations,
+    });
+    expect(result).toMatchObject({
+      applied: 0,
+      firstFailure: { tag: '0000_raw', statement, statementCount: statement, code: '42601' },
+    });
+    const snapshot = await readPostgresMigrationState({ connectionString: connectionString!, schema });
+    expect(snapshot.rows).toEqual([]);
+  });
+
+  it('matches upstream success for empty and ASCII-whitespace chunks', async () => {
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_whitespace' }],
+      { '0000_whitespace.sql': '--> statement-breakpoint \tselect 1;\n--> statement-breakpoint\n \t\n--> statement-breakpoint' },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    await migrate(drizzle(client), { migrationsFolder: dir, migrationsSchema: schema });
+    const upstream = await readPostgresMigrationState({ connectionString: connectionString!, schema });
+    await resetTarget(client);
+
+    const result = await replayMigrations({
+      connectionString: connectionString!, schema, table: '__drizzle_migrations', migrations: inspection.migrations,
+    });
+    expect(result).toMatchObject({ applied: 1 });
+    expect(result.firstFailure).toBeUndefined();
+    const replay = await readPostgresMigrationState({ connectionString: connectionString!, schema });
+    expect(replay.rows).toEqual(upstream.rows);
   });
 
   it.each([false, true])('replays healthy history through internal SQL symlinks: %s', async (useSymlinks) => {
@@ -361,6 +417,55 @@ suite('replayMigrations', () => {
       [schema, 'never_created'],
     );
     expect(neverExists.rows[0]?.exists).toBe(false);
+  });
+
+  it.each(['replay', 'upstream'] as const)('%s cannot roll back SQL committed by the migration itself', async (mode) => {
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_explicit_commit' }],
+      {
+        '0000_explicit_commit.sql': [
+          `create table ${q('explicitly_committed')}(id int);`,
+          'commit;',
+          `insert into ${q('missing_table')} values (1);`,
+          `create table ${q('after_failure')}(id int);`,
+        ].join('\n--> statement-breakpoint\n'),
+      },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    expect(inspection.findings).toEqual([]);
+
+    if (mode === 'replay') {
+      const result = await replayMigrations({
+        connectionString: connectionString!,
+        schema,
+        table: '__drizzle_migrations',
+        migrations: inspection.migrations,
+      });
+      expect(result.applied).toBe(0);
+      expect(result.firstFailure).toMatchObject({
+        tag: '0000_explicit_commit',
+        statement: 3,
+        statementCount: 4,
+        code: '42P01',
+      });
+    } else {
+      await expect(migrate(drizzle(client), {
+        migrationsFolder: dir,
+        migrationsSchema: schema,
+      })).rejects.toMatchObject({ cause: { code: '42P01' } });
+    }
+
+    // Both runners forward transaction-control SQL verbatim. Their rollback
+    // attempts cannot undo the migration's COMMIT, even with no history row.
+    const tables = await client.query<{ table_name: string }>(
+      'select table_name from information_schema.tables where table_schema = $1 order by table_name',
+      [schema],
+    );
+    expect(tables.rows.map((row) => row.table_name)).toEqual([
+      '__drizzle_migrations', 'explicitly_committed',
+    ]);
+    const history = await client.query(`select * from ${q('__drizzle_migrations')}`);
+    expect(history.rows).toEqual([]);
   });
 
   it('rolls back the failing migration but keeps earlier committed migrations', async () => {
@@ -642,5 +747,70 @@ select pg_sleep(5);`,
     expect(result.firstFailure).toBeUndefined();
     // Sanitization invariant: failure messages never carry the credential material.
     expect(JSON.stringify(result)).not.toContain(connectionString);
+  });
+
+  it.each([false, true])('fails before executing SQL when migration metadata is hidden (populated: %s)', async (populated) => {
+    const role = `drizzle_doctor_replay_${randomUUID().replaceAll('-', '')}`;
+    await client.query(`create role ${role}`);
+    try {
+      const database = await client.query<{ name: string }>('select current_database() as name');
+      await client.query(`grant create on database ${quoteIdentifier(database.rows[0]!.name)} to ${role}`);
+      await client.query(`grant usage, create on schema "${schema}" to ${role}`);
+      await client.query(`create table ${q('__drizzle_migrations')} (id serial primary key, hash text not null, created_at bigint)`);
+      if (populated) {
+        await client.query(`insert into ${q('__drizzle_migrations')} (hash, created_at) values ('existing', 1000)`);
+      }
+      await client.query(`create sequence ${q('replay_probe')}`);
+      await client.query(`grant usage on sequence ${q('replay_probe')} to ${role}`);
+      const { dir } = await migration(
+        [{ idx: 0, when: 2000, tag: '0000_probe' }],
+        // Sequence changes survive rollback: detect execution even if the
+        // bookkeeping INSERT later fails and rolls back the transaction.
+        { '0000_probe.sql': `select nextval('${q('replay_probe')}');` },
+      );
+      const inspection = await inspectMigrationRepository(dir);
+      const restrictedUrl = new URL(connectionString!);
+      const existingOptions = restrictedUrl.searchParams.get('options') ?? '';
+      restrictedUrl.searchParams.set('options', `${existingOptions} -c role=${role}`.trim());
+      const restricted = new Client({ connectionString: restrictedUrl.toString() });
+      await restricted.connect();
+      try {
+        const visible = await restricted.query(
+          'select 1 from information_schema.tables where table_schema = $1 and table_name = $2',
+          [schema, '__drizzle_migrations'],
+        );
+        expect(visible.rows).toEqual([]);
+      } finally {
+        await restricted.end();
+      }
+
+      await expect(replayMigrations({
+        connectionString: restrictedUrl.toString(),
+        schema,
+        table: '__drizzle_migrations',
+        migrations: inspection.migrations,
+      })).rejects.toMatchObject({ code: '42501' });
+
+      const probe = await client.query(`select is_called from ${q('replay_probe')}`);
+      expect(probe.rows).toEqual([{ is_called: false }]);
+      const count = await client.query(`select count(*)::int as n from ${q('__drizzle_migrations')}`);
+      expect(count.rows).toEqual([{ n: populated ? 1 : 0 }]);
+
+      if (populated) {
+        await client.query(`grant select on ${q('__drizzle_migrations')} to ${role}`);
+        const blocked = await replayMigrations({
+          connectionString: restrictedUrl.toString(),
+          schema,
+          table: '__drizzle_migrations',
+          migrations: inspection.migrations,
+        });
+        expect(blocked).toMatchObject({ applied: 0, blocked: 'TARGET_NOT_EMPTY', blockedRowCount: 1 });
+        const stillUntouched = await client.query(`select is_called from ${q('replay_probe')}`);
+        expect(stillUntouched.rows).toEqual([{ is_called: false }]);
+      }
+    } finally {
+      await client.query(`drop owned by ${role}`);
+      await client.query(`drop role ${role}`);
+    }
   });
 });
