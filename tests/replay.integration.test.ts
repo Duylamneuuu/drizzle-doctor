@@ -8,14 +8,14 @@
 // other objects land wherever the SQL points them. Fixtures therefore use
 // schema-qualified object names (as drizzle-kit generates for custom
 // schemas) so assertions are deterministic.
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { Client } from 'pg';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readPostgresMigrationState } from '../src/postgres.js';
+import { quoteIdentifier, readPostgresMigrationState } from '../src/postgres.js';
 import { replayMigrations } from '../src/replay.js';
 import { inspectMigrationRepository } from '../src/repository.js';
 
@@ -89,7 +89,38 @@ suite('replayMigrations', () => {
     }
   });
 
-  it('replays a healthy multi-migration history and records Drizzle bookkeeping rows', async () => {
+  it.each([false, true])('rechecks containment for an escaping SQL symlink (same content: %s)', async (sameContent) => {
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_first' }],
+      { '0000_first.sql': 'select 1;' },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    expect(inspection.findings).toEqual([]);
+    const sqlPath = inspection.migrations[0]!.sqlPath;
+    const outsidePath = path.join(path.dirname(dir), 'outside.sql');
+    await writeFile(outsidePath, sameContent ? 'select 1;' : `create table ${q('never_table')}(id integer);`);
+    await rm(sqlPath);
+    await symlink(outsidePath, sqlPath);
+
+    await expect(replayMigrations({
+      connectionString: connectionString!,
+      schema,
+      table: '__drizzle_migrations',
+      migrations: inspection.migrations,
+    })).rejects.toThrow('File resolves outside the configured migrations directory.');
+
+    const snapshot = await readPostgresMigrationState({
+      connectionString: connectionString!, schema, table: '__drizzle_migrations',
+    });
+    expect(snapshot.rows).toEqual([]);
+    const target = await client.query<{ target: string | null }>(
+      'select to_regclass($1) as target', [`${schema}.never_table`],
+    );
+    expect(target.rows[0]?.target).toBeNull();
+
+  });
+
+  it.each([false, true])('replays healthy history through internal SQL symlinks: %s', async (useSymlinks) => {
     const { dir } = await migration(
       [
         { idx: 0, when: 1000, tag: '0000_first' },
@@ -100,6 +131,15 @@ suite('replayMigrations', () => {
         '0001_second.sql': `insert into ${q('accounts')} (name) values ('alice');`,
       },
     );
+    if (useSymlinks) {
+      await mkdir(path.join(dir, 'sql'));
+      for (const file of ['0000_first.sql', '0001_second.sql']) {
+        const sourcePath = path.join(dir, file);
+        const targetPath = path.join(dir, 'sql', file);
+        await rename(sourcePath, targetPath);
+        await symlink(targetPath, sourcePath);
+      }
+    }
     const inspection = await inspectMigrationRepository(dir);
 
     const result = await replayMigrations({
@@ -131,6 +171,98 @@ suite('replayMigrations', () => {
       connectionString: connectionString!, schema, table: '__drizzle_migrations', migrations: inspection.migrations,
     });
     expect(retry.blocked).toBe('TARGET_NOT_EMPTY');
+  });
+
+  it.each(['file', 'internal symlink'])('rejects changed SQL via %s before execution or recording its old hash', async (replacement) => {
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_first' }],
+      { '0000_first.sql': `create table ${q('first_table')}(id int);` },
+    );
+    const inspected = await inspectMigrationRepository(dir);
+    const sqlPath = path.join(dir, '0000_first.sql');
+    let replacementPath = sqlPath;
+    if (replacement === 'internal symlink') {
+      await mkdir(path.join(dir, 'sql'));
+      replacementPath = path.join(dir, 'sql', 'replacement.sql');
+      await rm(sqlPath);
+      await symlink(replacementPath, sqlPath);
+    }
+    await writeFile(replacementPath, `create table ${q('never_table')}(id int);`);
+
+    await expect(replayMigrations({
+      connectionString: connectionString!, schema, table: '__drizzle_migrations', migrations: inspected.migrations,
+    })).rejects.toThrow('Migration 0000_first changed since repository inspection.');
+
+    const snapshot = await readPostgresMigrationState({ connectionString: connectionString!, schema });
+    expect(snapshot.rows).toEqual([]);
+    const objects = await client.query<{ original: string | null; changed: string | null }>(
+      'select to_regclass($1)::text as original, to_regclass($2)::text as changed',
+      [`${schema}.first_table`, `${schema}.never_table`],
+    );
+    expect(objects.rows[0]).toEqual({ original: null, changed: null });
+
+  });
+
+  it('stops at a changed later migration while retaining correctly hashed earlier work', async () => {
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_first' }, { idx: 1, when: 2000, tag: '0001_second' }],
+      {
+        '0000_first.sql': `create table ${q('first_table')}(id int);`,
+        '0001_second.sql': `create table ${q('never_table')}(id int);`,
+      },
+    );
+    const inspected = await inspectMigrationRepository(dir);
+    await writeFile(path.join(dir, '0001_second.sql'), `insert into ${q('first_table')} values (42);`);
+
+    await expect(replayMigrations({
+      connectionString: connectionString!, schema, table: '__drizzle_migrations', migrations: inspected.migrations,
+    })).rejects.toThrow('Migration 0001_second changed since repository inspection.');
+
+    const snapshot = await readPostgresMigrationState({ connectionString: connectionString!, schema });
+    expect(snapshot.rows).toEqual([{ id: 1, hash: inspected.migrations[0]!.hash, createdAt: 1000 }]);
+    const rows = await client.query(`select * from ${q('first_table')}`);
+    expect(rows.rows).toEqual([]);
+
+  });
+
+  it.each([false, true])('refuses inaccessible history before migration side effects (populated: %s)', async (populated) => {
+    if (!connectionString) throw new Error('TEST_DATABASE_URL is required for this test');
+    const role = 'drizzle_doctor_replay_visibility';
+    const restrictedUrl = new URL(connectionString);
+    restrictedUrl.username = role;
+    restrictedUrl.password = 'doctor_replay_visibility_test';
+    const { dir } = await migration(
+      [{ idx: 0, when: 1000, tag: '0000_probe' }],
+      { '0000_probe.sql': `select nextval('${q('side_effect_probe')}');` },
+    );
+    const inspection = await inspectMigrationRepository(dir);
+    await client.query(`create table ${q('__drizzle_migrations')}
+      (id serial primary key, hash text not null, created_at bigint)`);
+    if (populated) {
+      await client.query(`insert into ${q('__drizzle_migrations')} (hash, created_at) values ('existing', 1000)`);
+    }
+    // Sequence advancement survives rollback, unlike ordinary table writes.
+    await client.query(`create sequence ${q('side_effect_probe')}`);
+    await client.query(`create role ${role} login password 'doctor_replay_visibility_test'`);
+    try {
+      const database = await client.query<{ name: string }>('select current_database() as name');
+      await client.query(`grant create on database ${quoteIdentifier(database.rows[0]!.name)} to ${role}`);
+      await client.query(`grant usage, create on schema "${schema}" to ${role}`);
+      await client.query(`grant usage on sequence ${q('side_effect_probe')} to ${role}`);
+      // Deliberately grant no privileges on the existing history table.
+      const outcome = await replayMigrations({
+        connectionString: restrictedUrl.toString(), schema,
+        table: '__drizzle_migrations', migrations: inspection.migrations,
+      }).then((result) => ({ result }), (error: unknown) => ({ error }));
+      const probe = await client.query<{ is_called: boolean }>(`select is_called from ${q('side_effect_probe')}`);
+      expect(probe.rows[0]?.is_called).toBe(false);
+      expect(outcome).toMatchObject({ error: { code: '42501' } });
+      const history = await client.query(`select hash from ${q('__drizzle_migrations')}`);
+      expect(history.rows).toEqual(populated ? [{ hash: 'existing' }] : []);
+    } finally {
+      await client.query(`drop owned by ${role}`);
+      await client.query(`drop role ${role}`);
+    }
   });
 
   it('supports custom migration schema and table names', async () => {

@@ -37,6 +37,13 @@ This module owns repository invariants such as:
 
 Thin read-only adapter for PostgreSQL. It knows where the Drizzle migration table lives and returns normalized rows.
 
+Both metadata queries run in a server-enforced `READ ONLY` transaction so that
+functions invoked by views or row-security policies cannot perform ordinary
+database writes during inspection. Catalog discovery distinguishes an absent
+table from an inaccessible one; transaction-local `row_security = off` rejects
+filtered histories rather than bypassing policies. The transaction ends before
+the dedicated connection closes on every query/normalization path.
+
 It does **not** decide whether a state is safe.
 
 ### `src/analyze.ts`
@@ -107,3 +114,12 @@ Clean replay ships as the `replay` command (`src/replay.ts`, milestone M3):
 - reports which migration and breakpoint chunk failed, with sanitized errors
 - remains optional: `repo` and `status` stay useful without replay
   infrastructure
+
+### Replay connection affinity
+
+Replay requires a direct PostgreSQL connection or a session-pooling endpoint.
+Transaction-pooling endpoints are unsupported: session advisory locks cannot
+reliably span replay transactions and may be left on a pooled backend. This
+restriction does not apply to read-only `status` inspection, whose explicit
+transaction pins its queries and transaction-local RLS guard to one backend.
+See the [PgBouncer feature matrix](https://www.pgbouncer.org/features.html).

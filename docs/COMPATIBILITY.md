@@ -156,6 +156,22 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
    This is a per-statement safeguard, not an upstream migration semantic or
    total replay deadline; trusted SQL can override session settings.
 
+### File integrity during replay
+
+Re-verified 2026-11-06 against the current stable npm tarball,
+`drizzle-orm@0.45.4`: `migrator.js` and `pg-core/dialect.js` match the installed
+pin byte-for-byte. No timestamp/hash or transaction semantics were changed.
+
+Upstream `readMigrationFiles` derives executable SQL and its SHA-256 hash from
+the same file read. Doctor inspects the repository before connecting, then
+reads each file again for replay. It verifies the hash of the exact SQL string
+it will execute against the inspected hash before starting that migration.
+A mismatch is an operational failure (CLI exit `2`), not a SQL failure finding:
+the changed migration is neither executed nor recorded with a stale hash.
+The migration schema/table may already have been created, and earlier
+per-migration commits remain. Reset the disposable target and rerun with an
+unchanged migration history.
+
 ### Replay finding mapping
 
 | Finding | Meaning |
@@ -271,3 +287,12 @@ Compared the npm tarballs of `drizzle-orm@0.45.2` (previous pin), `0.45.3` and
 - The `package.json` pin, the lockfile and `tests/upstream-semantics.test.ts`
   moved to `0.45.4`; the equivalence tests pass unchanged.
 - Not re-checked in this pass: `drizzle-kit` and the v1 release-candidate line.
+
+## Replay connection affinity
+
+Replay requires a direct PostgreSQL connection or a session-pooling endpoint.
+Transaction-pooling endpoints are unsupported: session advisory locks cannot
+reliably span replay transactions and may be left on a pooled backend. This
+restriction does not apply to read-only `status` inspection, whose explicit
+transaction pins its queries and transaction-local RLS guard to one backend.
+See the [PgBouncer feature matrix](https://www.pgbouncer.org/features.html).

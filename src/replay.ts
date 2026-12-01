@@ -34,10 +34,12 @@
 // the CLI requires an explicit --database-url (this module never reads
 // DATABASE_URL) and an affirmative --confirm-destructive flag.
 
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
 
 import { Client, type QueryResultRow } from 'pg';
 
+import { readMigrationFile } from './migration-file.js';
 import { quoteIdentifier } from './postgres.js';
 import { redactConnectionString } from './sanitize.js';
 import type { LocalMigration, ReplayFailure, ReplayResult } from './types.js';
@@ -119,21 +121,33 @@ export async function replayMigrations(options: ReplayOptions): Promise<ReplayRe
       throw new Error('Another replay is already running against this migration table.');
     }
 
-    const existing = await query<{ exists: boolean }>(
-      `select exists (
-        select 1
-        from information_schema.tables
-        where table_schema = $1 and table_name = $2
-      ) as exists`,
-      [schema, table],
-    );
-    const tableExists = Boolean(existing.rows[0]?.exists);
     let rowCount = 0;
-    if (tableExists) {
-      const count = await query<{ n: string }>(
-        `select count(*)::text as n from ${schemaIdent}.${tableIdent}`,
+    // Keep the RLS guard and cleanliness checks in one read-only transaction,
+    // then end inspection before writes. Replay requires session affinity.
+    await query('begin read only');
+    try {
+      // Fail instead of accepting filtered history; this does not bypass RLS.
+      await query('set local row_security = off');
+      const existing = await query<{ exists: boolean }>(
+        `select exists (
+          select 1
+          from pg_catalog.pg_class as relation
+          join pg_catalog.pg_namespace as namespace on namespace.oid = relation.relnamespace
+          where namespace.nspname = $1 and relation.relname = $2
+        ) as exists`,
+        [schema, table],
       );
-      rowCount = Number(count.rows[0]?.n ?? 0);
+      const tableExists = Boolean(existing.rows[0]?.exists);
+      if (tableExists) {
+        const count = await query<{ n: string }>(
+          `select count(*)::text as n from ${schemaIdent}.${tableIdent}`,
+        );
+        rowCount = Number(count.rows[0]?.n ?? 0);
+      }
+      await query('commit');
+    } catch (error) {
+      await query('rollback').catch(() => undefined);
+      throw error;
     }
     if (rowCount > 0) {
       return {
@@ -157,7 +171,12 @@ export async function replayMigrations(options: ReplayOptions): Promise<ReplayRe
 
     let applied = 0;
     for (const migration of migrations) {
-      const sql = await readFile(migration.sqlPath, 'utf8');
+      const sql = await readMigrationFile(path.dirname(migration.sqlPath), migration.sqlPath);
+      // Hash the same contained, regular-file contents that will be executed.
+      // Files can change while connecting or replaying earlier migrations.
+      if (createHash('sha256').update(sql).digest('hex') !== migration.hash) {
+        throw new Error(`Migration ${migration.tag} changed since repository inspection. Reset the disposable target and rerun replay with an unchanged migration history.`);
+      }
       const chunks = splitChunks(sql);
 
       await query('begin');
