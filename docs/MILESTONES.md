@@ -225,7 +225,8 @@ fixes and development dependency advisories must be resolved and the integrated
 head revalidated before publication; npm credentials are also unavailable in
 the review environment. The public-library API decision (Q1 / issue #5) remains
 unresolved. See [the weekly review](reviews/2026-11-06.md) for evidence and the
-existing landing queue; do not create duplicate release issues.
+landing queue at that date; do not create duplicate release issues. The later
+2026-12-01 follow-up in `docs/AI_HANDOFF.md` records fixes that have since landed.
 
 GitHub Pre-release tag `v0.1.0-alpha.2`
 points to verified commit `c6a6211`; Action consumers should pin that immutable
@@ -408,7 +409,8 @@ safety corrections are also unlanded. No real-user suppression requirement or
 repeated adapter demand was found in the open issues. Keep suppression deferred
 and do not advance to M6. The next task is review/landing and combined-head
 validation of existing safety fixes, tracked by #95, not another implementation
-milestone. See [the weekly review](reviews/2026-11-06.md).
+milestone. See [the weekly review](reviews/2026-11-06.md). This is a dated
+assessment; the 2026-12-01 handoff records subsequently landed corrections.
 
 ### Goal
 

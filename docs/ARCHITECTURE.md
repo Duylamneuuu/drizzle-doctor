@@ -37,6 +37,13 @@ This module owns repository invariants such as:
 
 Thin read-only adapter for PostgreSQL. It knows where the Drizzle migration table lives and returns normalized rows.
 
+Both metadata queries run in a server-enforced `READ ONLY` transaction so that
+functions invoked by views or row-security policies cannot perform ordinary
+database writes during inspection. Catalog discovery distinguishes an absent
+table from an inaccessible one; transaction-local `row_security = off` rejects
+filtered histories rather than bypassing policies. The transaction ends before
+the dedicated connection closes on every query/normalization path.
+
 It does **not** decide whether a state is safe.
 
 ### `src/analyze.ts`
@@ -56,8 +63,11 @@ on an explicitly disposable PostgreSQL target. It models the upstream
 PostgreSQL migrator: creates the migration schema/table with Drizzle's DDL,
 splits SQL on the literal `--> statement-breakpoint` marker, executes chunks
 verbatim, and inserts `(hash, created_at)` rows. See
-`docs/COMPATIBILITY.md` for the two deliberate diagnostic deviations
-(per-migration transactions, strict-clean target).
+`docs/COMPATIBILITY.md` for the diagnostic safeguards: per-migration
+transactions, a strict-clean target, session-level replay exclusion, and
+per-statement timeouts. The target lock spans per-migration commits and is
+released when the dedicated connection closes; it coordinates cooperating
+replays, not arbitrary SQL or external writers.
 
 Replay is destructive and reachable only through the CLI's explicit
 `replay --database-url <url> --confirm-destructive` invocation; the engine
@@ -104,3 +114,12 @@ Clean replay ships as the `replay` command (`src/replay.ts`, milestone M3):
 - reports which migration and breakpoint chunk failed, with sanitized errors
 - remains optional: `repo` and `status` stay useful without replay
   infrastructure
+
+### Replay connection affinity
+
+Replay requires a direct PostgreSQL connection or a session-pooling endpoint.
+Transaction-pooling endpoints are unsupported: session advisory locks cannot
+reliably span replay transactions and may be left on a pooled backend. This
+restriction does not apply to read-only `status` inspection, whose explicit
+transaction pins its queries and transaction-local RLS guard to one backend.
+See the [PgBouncer feature matrix](https://www.pgbouncer.org/features.html).
