@@ -8,6 +8,7 @@
 // other objects land wherever the SQL points them. Fixtures therefore use
 // schema-qualified object names (as drizzle-kit generates for custom
 // schemas) so assertions are deterministic.
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -700,7 +701,7 @@ select pg_sleep(5);`,
   });
 
   it.each([false, true])('fails before executing SQL when migration metadata is hidden (populated: %s)', async (populated) => {
-    const role = 'drizzle_doctor_replay_restricted';
+    const role = `drizzle_doctor_replay_${randomUUID().replaceAll('-', '')}`;
     await client.query(`create role ${role}`);
     try {
       const database = await client.query<{ name: string }>('select current_database() as name');
