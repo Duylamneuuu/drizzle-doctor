@@ -189,6 +189,9 @@ Recommended strategy (maintainer, not automation):
 
 ## Testing
 
+- Extracted-shell regression tests execute the shipped audit and summary Bash,
+  including multiline URL masking, invocation isolation, and invalid-mode safety.
+
 - Unit: `tests/action-summary.test.ts` pins the summary/annotation rendering
   (pass/fail headings, counters, table, annotation escaping, no-URL leak).
 - CI smoke: `.github/workflows/action-smoke.yml` exercises the composite

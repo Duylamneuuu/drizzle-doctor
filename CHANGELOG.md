@@ -8,6 +8,9 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ### Fixed
 
+- escape percent, CR, and LF in GitHub Action mask-command data so a multiline
+  database URL cannot inject a second runner command
+
 - prevent migration tags in GitHub Action finding logs from injecting workflow
   commands via newlines or legacy command syntax; preserve intentional error
   annotations and protect the summary stdout fallback

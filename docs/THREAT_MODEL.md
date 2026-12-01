@@ -92,6 +92,9 @@ Custom migration schema/table names are identifier-quoted before query construct
 
 Controls include Dependabot, CodeQL, least-privilege workflow permissions, and normal review/CI gates. Published GitHub Action/release workflows should pin third-party action revisions according to the project's release security policy before stable distribution.
 
+Database URL masking escapes percent, CR, and LF before emitting workflow-command
+data; quoting alone cannot prevent a multiline input from forging a command.
+
 Composite Action inputs are mapped through environment variables and quoted as
 Bash array values. Caller-supplied paths/schema/table names are never
 interpolated into shell source.
