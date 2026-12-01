@@ -13,6 +13,10 @@ The project intends to follow Semantic Versioning once packages are published.
   last journal entry; unique-match details, error severity, and migration state
   classification are unchanged
 
+- reject PostgreSQL migration rows with a null `created_at` instead of
+  coercing them to timestamp zero; `status` exits 2 when the migration
+  high-watermark cannot be reliably determined
+
 - Replay now bounds statements on PostgreSQL as well as the client, cancelling
   long-running statements rather than leaving them executing after a timeout
   is reported. The failing migration rolls back, later migrations are not
