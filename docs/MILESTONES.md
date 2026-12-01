@@ -402,8 +402,8 @@ Turn implicit assumptions into explicit compatibility and policy surfaces.
 Initial stable-line evidence is recorded in `docs/COMPATIBILITY.md` under
 "Compatibility evidence matrix (M5.1)". A frozen Kit 0.31.11-generated
 PostgreSQL history now runs through the pinned ORM reader and repository
-inspection in CI; Node and database claims remain bounded to the existing
-Node 20/22 and PostgreSQL 16 jobs. This does not unblock demand-gated policy
+inspection in CI; Node and database claims remain bounded to the explicitly
+listed CI matrix below. This does not unblock demand-gated policy
 work or claim v1 compatibility.
 
 Track tested combinations of:
@@ -414,6 +414,10 @@ Track tested combinations of:
 - PostgreSQL versions used in CI/validation
 
 Do not claim support solely because compilation succeeds.
+
+CI covers PostgreSQL 16 and 18 independently on Node.js 22, alongside the
+Node.js 20/22 non-database matrix. See `docs/COMPATIBILITY.md` for the exact
+test evidence and exclusions; untested intermediate versions are not claimed.
 
 #### M5.2 Stable finding schema
 

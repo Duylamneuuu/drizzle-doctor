@@ -16,6 +16,31 @@ tool models Drizzle migration semantics that can change upstream.
   - PostgreSQL migrator, high-watermark logic and migration table DDL:
     https://github.com/drizzle-team/drizzle-orm/blob/main/drizzle-orm/src/pg-core/dialect.ts
 
+## Compatibility validation matrix
+
+The CI workflow (`.github/workflows/ci.yml`) exercises these combinations.
+Successful checks on the relevant commit are the evidence; this is not a
+claim that every version between the listed versions has been tested.
+
+| Surface | Versions | Evidence |
+| --- | --- | --- |
+| Node.js | 20, 22 | Typecheck, full non-database test suite, build |
+| Drizzle ORM | 0.45.4 (current pin); 0.45.2 (historical baseline) | `tests/upstream-semantics.test.ts`; source review recorded below |
+| PostgreSQL | 16, 18, each on Node.js 22 | `tests/postgres.integration.test.ts` and `tests/replay.integration.test.ts` in separate CI service containers |
+| Packed CLI | Node.js 22 | Tarball installation and CLI smoke test in a fresh consumer project |
+
+The PostgreSQL jobs run the full test suite with `TEST_DATABASE_URL`, covering
+read-only migration-state inspection and opt-in disposable replay (including
+failure/rollback paths). Each server major has an independent job, so a
+failure does not cancel validation of the other major. PostgreSQL 17 and
+other server majors are not covered by this matrix. Drizzle v1 prereleases
+remain outside the modeled migration format; see the upstream watch below.
+
+The official PostgreSQL image changed its default data-directory layout in
+18. These disposable CI service containers use image-managed storage, not a
+host-mounted data directory, so no cross-version volume reuse is involved.
+See the [official image documentation](https://hub.docker.com/_/postgres).
+
 Identical SQL at distinct journal timestamps produces identical hashes in the
 stable reader; tags/timestamps are not part of the hash. Re-verified against the
 current npm stable `drizzle-orm@0.45.4` on 2026-10-14 and pinned by
@@ -371,9 +396,11 @@ breakpoint flag against the pinned ORM's `readMigrationFiles`.
 | --- | --- | --- |
 | ORM journal reader and PostgreSQL watermark model | 0.45.2–0.45.4 | Published-source review above; equivalence tests pin 0.45.4. |
 | Kit PostgreSQL generated journal | 0.31.10–0.31.11 | 0.31.10 review above; 0.31.11 frozen generated fixture and unchanged generator source. Not a claim about every Kit feature/dialect. |
-| Node | 20, 22 | CI unit/typecheck/build and generated-fixture tests; fixture generated on Node 22.23.3. |
-| PostgreSQL | 16 | CI status/replay integration tests. The Kit fixture is reader/hash evidence, not an additional database execution matrix. |
 | Drizzle v1 release candidates | Unsupported | Separate folder/name-based semantics; not validated by the stable journal fixtures. |
+
+Current Node/PostgreSQL combinations are listed in the compatibility validation
+matrix above. The Kit fixture is reader/hash evidence, not additional database
+execution coverage; it was generated on Node 22.23.3.
 
 Kit is not added as a dependency or downloaded during tests. This review does
 not expand backend support, enable policy suppression, or complete the

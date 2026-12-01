@@ -63,8 +63,9 @@ coverage (#57) compares journal metadata, hashes, and breakpoints with ORM 0.45.
 Fresh generation on 2026-12-01 reproduced both committed SQL files byte-for-byte;
 these fixtures establish reader compatibility, not successful database execution.
 
-Next review #62's PostgreSQL 16/18 CI matrix, then #71's additive Node 24 coverage,
-retaining Node 20. Keep #95 as the landing/backlog tracker. The public library API
+PostgreSQL CI (#62) now exercises 16 and 18 independently on Node 22, with no
+claim about untested intermediate majors. Next review #71's additive Node 24
+coverage, retaining Node 20. Keep #95 as the landing/backlog tracker. The public library API
 decision remains open before publication. No
 publication, release/tag, or milestone completion is authorized; #5 remains
 maintainer-gated.
