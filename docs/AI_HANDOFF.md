@@ -57,9 +57,15 @@ transaction-control failures against the real stable Drizzle migrator. Neither
 runner can undo SQL explicitly committed by a migration: reset the entire
 disposable target before retrying. Restricted-role tests use unique role names.
 
-Next review #61's upstream SQL hash-encoding variants, then #57's generated-history
-fixtures, before widening compatibility claims. Keep #95 as the landing/backlog
-tracker. The public library API decision remains open before publication. No
+SQL hash variants (#61) match the real stable reader for eight encoding/content
+cases, including UTF-8 replacement decoding. Kit 0.31.11 generated-history
+coverage (#57) compares journal metadata, hashes, and breakpoints with ORM 0.45.4.
+Fresh generation on 2026-12-01 reproduced both committed SQL files byte-for-byte;
+these fixtures establish reader compatibility, not successful database execution.
+
+Next review #62's PostgreSQL 16/18 CI matrix, then #71's additive Node 24 coverage,
+retaining Node 20. Keep #95 as the landing/backlog tracker. The public library API
+decision remains open before publication. No
 publication, release/tag, or milestone completion is authorized; #5 remains
 maintainer-gated.
 
