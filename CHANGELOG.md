@@ -11,6 +11,20 @@ The project intends to follow Semantic Versioning once packages are published.
 - reject migration SQL changed between repository inspection and replay before
   executing that migration or recording its stale hash; retain already committed
   earlier migrations on the disposable target
+- escape percent, CR, and LF in GitHub Action mask-command data so a multiline
+  database URL cannot inject a second runner command
+
+- prevent migration tags in GitHub Action finding logs from injecting workflow
+  commands via newlines or legacy command syntax; preserve intentional error
+  annotations and protect the summary stdout fallback
+- render untrusted finding messages as literal text in GitHub Action summaries
+  to prevent migration tags/identifiers from injecting Markdown links, images,
+  HTML or misleading formatting; JSON findings and annotations are unchanged
+- isolate each composite Action invocation's temporary report so an invalid
+  mode or operational failure cannot reuse a previous run's passing summary
+  or `ok=true` output in the same job
+- keep unsupported GitHub Action mode values out of diagnostics so untrusted
+  inputs cannot inject workflow commands or expose accidentally supplied secrets
 - redact PostgreSQL userinfo and query secrets even when an invalid host or port
   prevents URL parsing; keep connection validation in the database driver
 
