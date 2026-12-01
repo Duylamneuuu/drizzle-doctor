@@ -16,6 +16,12 @@ tool models Drizzle migration semantics that can change upstream.
   - PostgreSQL migrator, high-watermark logic and migration table DDL:
     https://github.com/drizzle-team/drizzle-orm/blob/main/drizzle-orm/src/pg-core/dialect.ts
 
+Identical SQL at distinct journal timestamps produces identical hashes in the
+stable reader; tags/timestamps are not part of the hash. Re-verified against the
+current npm stable `drizzle-orm@0.45.4` on 2026-10-14 and pinned by
+`tests/upstream-semantics.test.ts`. Hash-only timestamp mismatch diagnostics must
+therefore list all local candidates rather than infer a unique migration identity.
+
 ## Verified semantics
 
 ### Journal layout (`readMigrationFiles`)
@@ -46,6 +52,14 @@ npm stable `drizzle-orm@0.45.4` on 2026-12-01, in `migrator.js` and
   statement-breakpoint markers and trailing newline.
 - `drizzle-doctor` reproduces this exactly (`src/repository.ts`); the
   equivalence is asserted in `tests/upstream-semantics.test.ts`.
+- Hash-variant research (2026-10-14) in
+  `tests/upstream-hash-variants.test.ts` compares the pinned upstream reader
+  with LF/CRLF, optional final newlines, UTF-8 BOMs, non-ASCII text, empty
+  files, and malformed UTF-8. Line endings, BOMs, and final newlines are not
+  normalized: changing them changes the hash. Invalid UTF-8 bytes are decoded
+  to replacement characters before hashing, matching upstream; this is a hash
+  of decoded text, not a raw-byte hash for malformed input. These tests read
+  files only and do not establish whether the SQL can execute successfully.
 
 ### Statement breakpoints
 
@@ -128,7 +142,13 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
   `PgDialect.migrate` (`CREATE SCHEMA IF NOT EXISTS`, `CREATE TABLE IF NOT
   EXISTS ... (id serial primary key, hash text not null, created_at bigint)`)
 - splits each migration's SQL on the literal `--> statement-breakpoint`
-  separator, exactly like `readMigrationFiles`
+  separator, exactly like `readMigrationFiles`, preserving every raw chunk
+  (including leading/trailing whitespace and empty chunks). Do not trim:
+  JavaScript removes BOM/nonbreaking-space characters that PostgreSQL rejects,
+  which can turn an upstream failure into a false replay success. Re-verified
+  2026-10-15 against the npm-published `drizzle-orm@0.45.4` sources
+  (`migrator.js`, `pg-core/dialect.js`) and differential PostgreSQL tests using
+  the real migrator in `tests/replay.integration.test.ts`.
 - executes chunks verbatim with the session's default `search_path` — the
   migrator does not set `search_path`, so unqualified objects land wherever
   the session points (typically `public`); replay does the same
@@ -139,12 +159,11 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
 ### Deliberate deviations (diagnostic, safe because the target is disposable)
 
 1. **Per-migration transactions.** The upstream migrator wraps the whole batch
-   in one transaction and rolls everything back on failure. replay instead
+   in one transaction and attempts to roll it back on failure. replay instead
    commits each migration individually so the first failing migration is
    precisely identified and the disposable database retains applied state up
    to the failure. Per-statement results are identical for ordinary DDL/DML
-   histories; exotic session/temp-state dependencies across migrations are
-   the only place behavior could differ.
+   histories; session/temp-state and transaction-dependent SQL can differ.
 2. **Strict-clean target.** replay refuses to start when the migration table
    already contains rows. A clean replay from zero is only meaningful on a
    fresh table; skipping already-applied migrations could silently validate a
@@ -173,6 +192,25 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
    override these limits, and connection/SSL parsing is left to pg unchanged.
    This is a per-statement safeguard, not an upstream migration semantic or
    total replay deadline; trusted SQL can override session settings.
+
+### Transaction-control SQL is not contained
+
+Both replay and the stable upstream migrator forward SQL chunks verbatim;
+neither parses or forbids transaction-control commands in migration SQL.
+An explicit `COMMIT` can end the runner's transaction before a later chunk
+fails. Its rollback attempt cannot undo those committed changes, and the
+migration can leave objects behind without a migration-history row. An empty
+history table is therefore not proof of an untouched database, even after a
+failed replay. Reset the entire disposable target before retrying.
+
+Verified against the installed npm-published `drizzle-orm@0.45.4` source
+(`pg-core/dialect.js`, `PgDialect.migrate`, and
+`node-postgres/session.js`, `NodePgSession.transaction`): the migrator sends
+each chunk via `tx.execute(sql.raw(stmt))`, and the session attempts `rollback`
+on failure. `tests/replay.integration.test.ts` executes the explicit-commit
+failure case against both replay and the real upstream migrator. This is a
+documented execution limitation, not a reason to rewrite user SQL or broaden
+the replay target beyond an explicitly disposable database.
 
 ### File integrity during replay
 

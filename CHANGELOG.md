@@ -6,7 +6,25 @@ The project intends to follow Semantic Versioning once packages are published.
 
 ## [Unreleased]
 
+### Documentation
+
+- Clarify that explicit transaction-control SQL can defeat rollback in both
+  replay and upstream Drizzle, leaving changes without a migration-history
+  row. Add PostgreSQL integration coverage against both runners; reset the
+  disposable target before retrying a failed replay.
+
 ### Fixed
+
+- report all local candidates for database timestamp mismatches when multiple
+  migrations share identical SQL hashes, instead of attributing the row to the
+  last journal entry; unique-match details, error severity, and migration state
+  classification are unchanged
+- compute the database migration high-watermark without spreading every row
+  into a function call, preventing an analyzer crash on very large histories
+  while preserving duplicate-timestamp errors and skipped-migration detection
+- Preserve raw SQL breakpoint chunks during replay, matching Drizzle instead of
+  trimming BOM/nonbreaking-space prefixes into false successes. Empty chunks
+  also retain their upstream positions in failure statement indexes.
 
 - Reject fractional and unsafe journal timestamps with `JOURNAL_ENTRY_INVALID`
   before database inspection or replay, instead of reporting a healthy
