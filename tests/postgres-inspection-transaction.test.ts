@@ -37,6 +37,7 @@ describe('transaction-local migration history inspection', () => {
     client.end.mockResolvedValue(undefined);
     client.query.mockImplementation(async (sql) => {
       if (failAt?.test(sql)) throw failure;
+      if (sql.includes('pg_catalog.pg_try_advisory_lock')) return { rows: [{ acquired: true }] };
       if (sql.includes('pg_catalog.pg_class')) return { rows: [{ exists: tableExists }] };
       if (sql.startsWith('select count')) return { rows: [{ n: String(rowCount) }] };
       if (sql.startsWith('select id')) return { rows: [{ id: 1, hash: 'existing', created_at: '1000' }] };
@@ -72,6 +73,7 @@ describe('transaction-local migration history inspection', () => {
   it('checks replay cleanliness in the guarded transaction before refusing a populated target', async () => {
     expect(await replay()).toMatchObject({ blocked: 'TARGET_NOT_EMPTY', applied: 0, blockedRowCount: 1 });
     expect(statements()).toEqual([
+      expect.stringContaining('pg_catalog.pg_try_advisory_lock'),
       'begin read only', 'set local row_security = off',
       expect.stringContaining('pg_catalog.pg_class'), expect.stringContaining('select count(*)'), 'commit',
     ]);
@@ -83,11 +85,12 @@ describe('transaction-local migration history inspection', () => {
     rowCount = 0;
     expect(await replay()).toMatchObject({ applied: 0 });
     const sql = statements();
-    expect(sql.slice(0, 3)).toEqual([
+    expect(sql.slice(0, 4)).toEqual([
+      expect.stringContaining('pg_catalog.pg_try_advisory_lock'),
       'begin read only', 'set local row_security = off', expect.stringContaining('pg_catalog.pg_class'),
     ]);
     const commit = sql.indexOf('commit');
-    expect(commit).toBe(exists ? 4 : 3);
+    expect(commit).toBe(exists ? 5 : 4);
     expect(sql[commit + 1]).toMatch(/^create schema/);
     expect(sql[commit + 2]).toMatch(/^create table/);
     expect(client.end).toHaveBeenCalledOnce();
@@ -97,7 +100,8 @@ describe('transaction-local migration history inspection', () => {
     it('rolls back a failed inspection and does not continue to setup', async () => {
       failAt = /^select (id|count)/;
       await expect(run()).rejects.toBe(failure);
-      expect(statements().slice(0, 2)).toEqual(['begin read only', 'set local row_security = off']);
+      const inspectionStart = _name === 'replay' ? 1 : 0;
+      expect(statements().slice(inspectionStart, inspectionStart + 2)).toEqual(['begin read only', 'set local row_security = off']);
       expect(statements().at(-1)).toBe('rollback');
       expect(statements()).not.toContain('commit');
       expect(statements().some((sql) => sql.startsWith('create'))).toBe(false);
