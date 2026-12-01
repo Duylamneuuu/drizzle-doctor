@@ -16,6 +16,12 @@ tool models Drizzle migration semantics that can change upstream.
   - PostgreSQL migrator, high-watermark logic and migration table DDL:
     https://github.com/drizzle-team/drizzle-orm/blob/main/drizzle-orm/src/pg-core/dialect.ts
 
+Identical SQL at distinct journal timestamps produces identical hashes in the
+stable reader; tags/timestamps are not part of the hash. Re-verified against the
+current npm stable `drizzle-orm@0.45.4` on 2026-10-14 and pinned by
+`tests/upstream-semantics.test.ts`. Hash-only timestamp mismatch diagnostics must
+therefore list all local candidates rather than infer a unique migration identity.
+
 ## Runtime validation matrix
 
 The CI workflow checks the following combinations with the pinned
@@ -145,7 +151,13 @@ same pinned `drizzle-orm` sources listed above (`0.45.2`; unchanged in `0.45.4`)
   `PgDialect.migrate` (`CREATE SCHEMA IF NOT EXISTS`, `CREATE TABLE IF NOT
   EXISTS ... (id serial primary key, hash text not null, created_at bigint)`)
 - splits each migration's SQL on the literal `--> statement-breakpoint`
-  separator, exactly like `readMigrationFiles`
+  separator, exactly like `readMigrationFiles`, preserving every raw chunk
+  (including leading/trailing whitespace and empty chunks). Do not trim:
+  JavaScript removes BOM/nonbreaking-space characters that PostgreSQL rejects,
+  which can turn an upstream failure into a false replay success. Re-verified
+  2026-10-15 against the npm-published `drizzle-orm@0.45.4` sources
+  (`migrator.js`, `pg-core/dialect.js`) and differential PostgreSQL tests using
+  the real migrator in `tests/replay.integration.test.ts`.
 - executes chunks verbatim with the session's default `search_path` — the
   migrator does not set `search_path`, so unqualified objects land wherever
   the session points (typically `public`); replay does the same
